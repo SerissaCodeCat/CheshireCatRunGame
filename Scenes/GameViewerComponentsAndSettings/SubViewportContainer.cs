@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 /// <summary>
 /// Hosts the currently loaded level inside a low-resolution <see cref="SubViewport"/>,
@@ -33,15 +34,17 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     /// Starting level path exposed to the editor for easy setup of the initial level
     /// to be loaded by the main scene.
     /// </summary>
+    
     [Export]
-    public string StartingLevelPath { get; set; } = null;
+    public Godot.Collections.Array<string> LevelPaths { get; set; } = [];
+    private int currentLevelIndex = 0;
+    private string StartingLevelPath = null;
     /// <summary>
     /// System filepath to the next level to be loaded. Should be set by individual level
     /// doors to allow level-skips through the MessageManager if needed / desired.
     /// </summary>
     public string NextLevelPath { get; set; } = null;
     private const string SubPixelOffsetParam = "subpixel_offset";
-    private const string DefaultLevelPath = "res://Scenes/TestLevel.tscn";
     private ShaderMaterial pixelMaterial = null;
     private Node currentLevel = null;
     /// <summary>
@@ -55,9 +58,15 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     public override void _Ready()
     {
         Instance = this;
-        if (string.IsNullOrEmpty(StartingLevelPath))
+        if (LevelPaths.Count >0 && LevelPaths[0] != null)
         {
-            StartingLevelPath = DefaultLevelPath;
+            StartingLevelPath = LevelPaths[0];
+            currentLevelIndex = 0;
+        }
+        else
+        {
+            GD.PushError("SubViewportContainer: no starting level path set");
+            return;
         }
         ViewportLink ??= GetChild<SubViewport>(0);
         pixelMaterial = Material as ShaderMaterial;
@@ -116,6 +125,40 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
         GD.Print("Setting level path to load to: " + NextLevelPath);
     }
     /// <summary>
+    /// Sets the index of the level that will be loaded by the next call to <see cref="LoadLevel"/>.
+    /// </summary>
+    /// <param name="incomingIndex">referance to the level position in the LevelPaths array.</param>
+    /// <example>
+    /// Called by a level door before triggering a transition:
+    /// <code>
+    /// SubViewportContainer.instance.SetNextLevelPathByIndex(1);
+    /// SubViewportContainer.instance.LoadLevel();
+    /// </code>
+    /// </example>
+    public void SetNextLevelPathByIndex(int incomingIndex)
+    {
+        if (incomingIndex >= 0 && incomingIndex < LevelPaths.Count)
+        {
+            NextLevelPath = LevelPaths[incomingIndex];
+            currentLevelIndex = incomingIndex;
+        }
+        else
+        {
+            GD.PushError("SubViewportContainer: invalid level index");
+            return;
+        }
+    }
+    public void MoveToNextLevel()
+    {
+        currentLevelIndex++;
+        if (currentLevelIndex >= LevelPaths.Count)
+        {
+            currentLevelIndex = 0;
+        }
+        SetNextLevelPathByIndex(currentLevelIndex);
+        LoadLevel();
+    }
+    /// <summary>
     /// Requests a level swap. Unloads the current level and loads <see cref="NextLevelPath"/>
     /// if set, otherwise <see cref="StartingLevelPath"/>. The swap is deferred to the end of
     /// the frame so it is safe to call from physics callbacks (e.g. a door's body_entered).
@@ -141,7 +184,7 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     /// SubViewportContainer.instance.setResolution(1280, 720); // StretchShrink becomes 2
     /// </code>
     /// </example>
-    public void setResolution(int incomingX = 1920, int incomingY = 1080)
+    public void SetResolution(int incomingX = 1920, int incomingY = 1080)
     {
         int scale = Math.Max(1, Math.Min(incomingX / BaseResolution.X, incomingY / BaseResolution.Y));
         GetParent<Control>().Size = new Vector2(incomingX, incomingY);

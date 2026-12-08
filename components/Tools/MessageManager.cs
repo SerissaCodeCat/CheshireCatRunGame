@@ -307,9 +307,14 @@ public partial class MessageManager : Node2D
         GetTree().Paused = false;
     }
 
+    public void MoveToNextLevel()
+    {
+        viewportLink.MoveToNextLevel();
+    }
+
     public void SetViewportResolution(int incomingX = 1920, int incomingY = 1080)
     {
-        viewportLink.setResolution(incomingX, incomingY);
+        viewportLink.SetResolution(incomingX, incomingY);
     }
 
     /// <summary>
