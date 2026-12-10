@@ -1,9 +1,7 @@
-using System;
 using Godot;
 /// <summary>
 /// Top-level controller for the player avatar. Owns a small state machine and runs the
-/// matching movement physics each frame, plus shooting, stealth visibility, and
-/// save/load persistence.
+/// matching movement physics each frame, plus shooting and stealth visibility.
 /// </summary>
 public partial class PlayerCharacter : CharacterBody2D
 {
@@ -13,11 +11,17 @@ public partial class PlayerCharacter : CharacterBody2D
     /// </summary>
     public enum PlayerStates
     {
+        /// <summary>Standing or walking on the floor.</summary>
         grounded,
+        /// <summary>Jumping or falling.</summary>
         airborn,
+        /// <summary>Holding onto or sliding down a wall.</summary>
         clinging,
+        /// <summary>Mid teleport dash.</summary>
         teleporting,
+        /// <summary>Crouched: slower, shorter, and hidden when inside a stealth area.</summary>
         crouching,
+        /// <summary>Knocked back after a hit, with no player control until recovery ends.</summary>
         damaged
     }
     /// <summary>The player's current state machine value. Other systems may read this to react to what the player is doing.</summary>
@@ -25,92 +29,121 @@ public partial class PlayerCharacter : CharacterBody2D
     // ---------- scene / resource references ----------
     /// <summary>Scene instantiated whenever the player fires. Loaded in <see cref="_Ready"/>.</summary>
     public PackedScene Bullet { get; set; }
+    /// <summary>Sprite modulate used while hidden in stealth and for the "off" frames of the damage flash.</summary>
     private readonly Godot.Color semiTransparent = new(1, 1, 1, 0.5f);
+    /// <summary>Sprite modulate used when the player is fully visible.</summary>
     private readonly Godot.Color solid = new(1, 1, 1, 1f);
+    /// <summary>Velocity built up by the current state's physics routine and applied at the end of the physics tick.</summary>
     private Godot.Vector2 finalVelocity;
+    /// <summary>The movement input vector read this physics tick (left/right/up/down).</summary>
     private Godot.Vector2 direction;
+    /// <summary>The player's animated sprite; also used for facing direction (FlipH) and transparency.</summary>
     private AnimatedSprite2D sprite_2d;
-    private Sprite2D aimingSprite;
+    /// <summary>Pivot node that is rotated to aim. Faces 0 degrees when the player faces right and 180 degrees when facing left.</summary>
     private Node2D aimingLynchpin;
+    /// <summary>Child of <see cref="aimingLynchpin"/> marking the aim direction; bullets spawn halfway between the two and travel toward it.</summary>
     private Node2D aimingDirrection;
-    private TrajectoryPreview trajectory; //Experimental replacement for aiming
-
+    /// <summary>Dotted arc showing where a bullet will travel while the fire button is held.</summary>
+    private TrajectoryPreview trajectory;
+    /// <summary>Direction of the aim sweep: true while the aim is moving upward, false while moving back down.</summary>
     private bool aimingRise = true;
+    /// <summary>Collision shape used while standing, airborne, clinging, or dashing.</summary>
     private CollisionShape2D StandingCollision;
+    /// <summary>Shorter collision shape used while crouching.</summary>
     private CollisionShape2D CrouchingCollision;
+    /// <summary>Checks for a ceiling above the crouching player so they only stand up when there is headroom.</summary>
     private ShapeCast2D ShapeCastCeilingCheck;
+    /// <summary>Checks that the wall being clung to is still there; it is pointed at the wall's side in <see cref="DetermineDirrectionOfWall"/>.</summary>
     private ShapeCast2D ShapeCastWallCheck;
+    /// <summary>How many stealth areas the player currently overlaps. The player is hidden while crouching with this above zero.</summary>
     private int StealthLayerCount = 0;
     // ---------- movement tuning ----------
+    /// <summary>Top horizontal speed, in pixels per second. Crouch-walking uses half of this.</summary>
     [Export] public float Speed = 450.0f;
+    /// <summary>How much horizontal speed is gained per physics tick while walking on the ground.</summary>
     [Export(PropertyHint.Range, "0,5.0")] public float Acceleration = 1.0f;
+    /// <summary>
+    /// How much horizontal speed is lost per physics tick on the ground with no input. Also used as
+    /// the steering rate in the air, and (divided by 3) as the crouch-walking acceleration.
+    /// </summary>
     [Export(PropertyHint.Range, "0,20.0")] public float Deceleration = 15.0f;
+    /// <summary>How much horizontal speed is lost per physics tick in the air with no input.</summary>
     [Export(PropertyHint.Range, "0,10.0")] public float AirDeceleration = 3.3f;
+    /// <summary>Vertical velocity applied on a jump, in pixels per second. Negative is upward. A double jump uses 90% of this; a crouch jump uses 150%.</summary>
     [Export(PropertyHint.Range, "0,-1000.0")] public float JumpVelocity = -600.0f;
+    /// <summary>Not used by the code yet; kept for future jump tuning.</summary>
     [Export(PropertyHint.Range, "0,10.0")] public float JumpAscentionTimer = 3.0f;
+    /// <summary>Seconds the player hangs in place at the top of a jump before falling.</summary>
     [Export(PropertyHint.Range, "0,5.0")] public float JumpHangingTime = 1.0f;
+    /// <summary>Multiplier on world gravity while airborne or crouching. Clinging and the damaged state use their own gravity.</summary>
     [Export(PropertyHint.Range, "0,5.0")] public float PlayerGravityMultiplier = 1.0f;
+    /// <summary>Counts down the remaining apex hang time for the current jump.</summary>
     private float JumpHangingTimeTimer = 0.0f;
+    /// <summary>Horizontal speed of the teleport dash, in pixels per second.</summary>
     [Export] private float dashSpeed = 1000.0f;
+    /// <summary>How fast the aim sweeps up and down while the fire button is held, in degrees per second.</summary>
     [Export(PropertyHint.Range, "50.0,150.0")] private float aimingRotationSpeed = 120.0f;
+    /// <summary>Seconds of invulnerability (and lost control) after taking a hit.</summary>
     [Export(PropertyHint.Range, "0,5.0")] private float DamageRecoveryReset = 2.0f;
+    /// <summary>Horizontal knock-back speed applied when the player is hit, in pixels per second.</summary>
     private const int HorizontalDamageReboundForce = 150;
+    /// <summary>Vertical knock-back speed applied when the player is hit, in pixels per second.</summary>
     private const int VerticalDamageReboundForce = 300;
     /// <summary>Default world gravity, read once from the project settings.</summary>
     public float gravity = ProjectSettings.GetSetting("physics/2d/default_gravity").AsSingle();
     // ---------- timers (seconds) ----------
+    /// <summary>Coyote time: seconds the player can still jump after walking off a ledge.</summary>
     [Export(PropertyHint.Range, "0.0,1.0")] private double CyoteTime = 0.05d;
+    /// <summary>Duration of the teleport dash.</summary>
     [Export(PropertyHint.Range, "0,1.0")] private double teleportTimerReset = 0.3d;
+    /// <summary>Seconds the player holds still on a wall before starting to slide down it.</summary>
     [Export(PropertyHint.Range, "0,10.0")] private double clingTimerReset = 1.0d;
+    /// <summary>Cooldown between shots. Also drives the energy bar in the UI.</summary>
     [Export(PropertyHint.Range, "0,10.0")] private double BulletResetTime = 2.5d;
+    /// <summary>Seconds after leaving the ground before the player is allowed to cling to a wall, so jumping next to a wall doesn't grab it instantly.</summary>
     [Export(PropertyHint.Range, "0,1.0")] private double FirstClingReset = 0.5d;
+    /// <summary>Launch speed of fired bullets, in pixels per second. Also used for the trajectory preview.</summary>
     [Export (PropertyHint.Range, "200.0f, 400.0f")] public float BulletSpeed = 200.0f;
+    /// <summary>
+    /// Fraction of a bullet's speed kept after each bounce (1.0 keeps all of it). Passed to each
+    /// bullet when fired. Note: <see cref="UpdateTrajectory"/> does not pass it to the preview,
+    /// which always uses its default of 0.4.
+    /// </summary>
     [Export (PropertyHint.Range, "0.4f, 1.0f")] public float BulletBounceDamping = 0.4f;
 
+    /// <summary>Counts down the remaining invulnerability after a hit.</summary>
     private double damageTimer = 0.0d;
+    /// <summary>Counts down to the next toggle of the damage flash.</summary>
     private double flashTimer = 0.0d;
+    /// <summary>Counts down the remaining coyote time once the player is off the floor.</summary>
     private double cyoteTimer;
+    /// <summary>Counts down the remaining teleport dash time.</summary>
     private double teleportTimer;
+    /// <summary>Counts down the remaining hold time before the player slides down a wall.</summary>
     private double clingTimer;
+    /// <summary>Counts down the delay before a wall cling is allowed after leaving the ground.</summary>
     private double firstClingTimer;
+    /// <summary>Counts down the remaining bullet cooldown. Zero means the player can fire.</summary>
     private double bulletTimer = 0.0d;
     // ---------- collision layers ----------
+    /// <summary>Collision layer that enemy detection areas and hurt boxes look for. Turned off while the player is hidden in stealth, so enemies can neither spot nor touch-damage them.</summary>
     private const int PlayerStealthDetectionLayer = 9; // bit value 256
     // ---------- ability / state flags ----------
+    /// <summary>True while the player can still double jump in the air.</summary>
     private bool doubleJumpAvailiable = true;
+    /// <summary>True while the player can still teleport dash in the air.</summary>
     private bool teleportAvailiable = true;
+    /// <summary>True when the wall being clung to is on the player's right; decides which way a wall jump goes.</summary>
     private bool wallToRight = false;
+    /// <summary>False during the invulnerability window after a hit.</summary>
     private bool damagable;
+    /// <summary>World position the player returns to when they lose a life. Set by the level start script and by checkpoints.</summary>
     private Vector2 spawnPosition = new(0, 0);
+    /// <summary>The last energy fraction sent to the UI, so the UI is only updated when the value changes.</summary>
     private double previousPercentage;
-    // ---------- save / load ----------
-    /// <summary>Identifies this node type to the save system so it can be matched on load.</summary>
-    public string SaveId => "player";
-    // Increment SaveVersion whenever the Save() payload changes so a migration path can be added.
-    private const int SaveVersion = 1;
-    private static class SaveKeys
-    {
-        public const string Id = "saveId";
-        public const string Version = "saveVersion";
-        public const string ScenePath = "scenePath";
-        public const string NodeName = "nodeName";      // debugging only, never used for lookup
-        public const string PosX = "posX";
-        public const string PosY = "posY";
-        public const string VelX = "velX";
-        public const string VelY = "velY";
-        public const string State = "state";
-        public const string FacingLeft = "facingLeft";
-        public const string DoubleJump = "doubleJumpAvailable";
-        public const string Teleport = "teleportAvailable";
-        public const string SpawnX = "spawnX";
-        public const string SpawnY = "spawnY";
-        public const string BulletTimer = "bulletTimer";
-    }
-    private Godot.Collections.Dictionary<string, Variant> pendingLoadData;
     /// <summary>
     /// Godot lifecycle hook. Caches child node references, loads the bullet scene,
-    /// registers with the message and save systems, and applies any save data that
-    /// arrived before this node entered the scene tree.
+    /// and registers with the message system.
     /// </summary>
     /// <example>Invoked automatically by the engine when the node enters the tree; never call it directly.</example>
     public override void _Ready()
@@ -124,142 +157,13 @@ public partial class PlayerCharacter : CharacterBody2D
         Bullet = GD.Load<PackedScene>("res://components/entities/player/Bullet.tscn");
         aimingLynchpin = GetNode<Node2D>("aimingLynchpin");
         aimingDirrection = GetNode<Node2D>("aimingLynchpin/aimingDirection");
-        aimingSprite = GetNode<Sprite2D>("aimingLynchpin/aimingSprite");
         trajectory = GetNode<TrajectoryPreview>("TrajectoryPreview");
         trajectory.Visible = false;
-        aimingSprite.Visible = false;
         damagable = true;
         cyoteTimer = CyoteTime;
         teleportTimer = teleportTimerReset;
         clingTimer = clingTimerReset;
         MessageManager.instance.AddPlayerToMessageManager(this);
-        AddToGroup("PersistThroughSave");   // lets SaveManager find saveables without knowing names
-        if (pendingLoadData != null)
-        {
-            ApplyLoad(pendingLoadData);
-            pendingLoadData = null;
-        }
-    }
-    /// <summary>
-    /// Collects everything needed to restore this player later (transform, velocity,
-    /// abilities, spawn point, and bullet cooldown) into a serialisable dictionary.
-    /// </summary>
-    /// <returns>A dictionary keyed by <see cref="SaveKeys"/> values describing the player's current persistent state.</returns>
-    /// <example>saveFile["player"] = player.Save();</example>
-    public Godot.Collections.Dictionary<string, Variant> Save()
-    {
-        return new Godot.Collections.Dictionary<string, Variant>
-        {
-            { SaveKeys.Id, SaveId },
-            { SaveKeys.Version, SaveVersion },
-            { SaveKeys.ScenePath, SceneFilePath },
-            { SaveKeys.NodeName, Name.ToString() },
-            { SaveKeys.PosX, GlobalPosition.X },
-            { SaveKeys.PosY, GlobalPosition.Y },
-            { SaveKeys.VelX, Velocity.X },
-            { SaveKeys.VelY, Velocity.Y },
-            { SaveKeys.State, PlayerState.ToString() },
-            { SaveKeys.FacingLeft, sprite_2d.FlipH },
-            { SaveKeys.DoubleJump, doubleJumpAvailiable },
-            { SaveKeys.Teleport, teleportAvailiable },
-            { SaveKeys.SpawnX, spawnPosition.X },
-            { SaveKeys.SpawnY, spawnPosition.Y },
-            { SaveKeys.BulletTimer, bulletTimer },
-        };
-    }
-    /// <summary>
-    /// Validates a saved data dictionary and applies it to this player. If the node's
-    /// children do not yet exist the data is cached and applied from <see cref="_Ready"/>.
-    /// </summary>
-    /// <param name="data">A dictionary previously produced by <see cref="Save"/>. May be null or hold data for a different object.</param>
-    /// <returns>True if the data was for a player and has been applied or queued; false if it was missing, foreign, or from a newer save version.</returns>
-    /// <example>if (!player.Load(section)) GD.PushWarning("could not restore player");</example>
-    public bool Load(Godot.Collections.Dictionary<string, Variant> data)
-    {
-        if (data == null
-            || !data.TryGetValue(SaveKeys.Id, out Variant id)
-            || id.VariantType != Variant.Type.String
-            || id.AsString() != SaveId)
-        {
-            GD.PushWarning("PlayerCharacter.Load: data is missing or not player data.");
-            return false;
-        }
-        int version = (int)ReadDouble(data, SaveKeys.Version, 0);
-        if (version > SaveVersion)
-        {
-            GD.PushWarning($"PlayerCharacter.Load: save version {version} is newer than supported {SaveVersion}.");
-            return false;
-        }
-        // if (version < SaveVersion) { migrate here }
-        // Child node references don't exist before _Ready. If the SaveManager calls
-        // us before AddChild, defer applying the data until _Ready runs.
-        if (!IsNodeReady())
-        {
-            pendingLoadData = data;
-            return true;
-        }
-        ApplyLoad(data);
-        return true;
-    }
-    /// <summary>Writes a validated save dictionary onto this player's live state.</summary>
-    private void ApplyLoad(Godot.Collections.Dictionary<string, Variant> data)
-    {
-        // --- transform ---
-        GlobalPosition = new Vector2(
-            ReadFloat(data, SaveKeys.PosX, GlobalPosition.X),
-            ReadFloat(data, SaveKeys.PosY, GlobalPosition.Y));
-        Velocity = new Vector2(
-            ReadFloat(data, SaveKeys.VelX, 0f),
-            ReadFloat(data, SaveKeys.VelY, 0f));
-        spawnPosition = new Vector2(
-            ReadFloat(data, SaveKeys.SpawnX, spawnPosition.X),
-            ReadFloat(data, SaveKeys.SpawnY, spawnPosition.Y));
-        // --- facing / aiming ---
-        sprite_2d.FlipH = ReadBool(data, SaveKeys.FacingLeft, false);
-        aimingLynchpin.RotationDegrees = sprite_2d.FlipH ? 180.0f : 0.0f;
-        aimingSprite.Visible = false;
-        aimingRise = true;
-        // --- abilities / persisted timers ---
-        doubleJumpAvailiable = ReadBool(data, SaveKeys.DoubleJump, true);
-        teleportAvailiable = ReadBool(data, SaveKeys.Teleport, true);
-        bulletTimer = Mathf.Clamp(ReadDouble(data, SaveKeys.BulletTimer, 0.0d), 0.0d, BulletResetTime);
-        previousPercentage = -1.0d;          // forces the UI to be re-sent next physics frame
-        // --- transient state is always reset, never restored ---
-        damagable = true;
-        damageTimer = 0.0d;
-        flashTimer = 0.0d;
-        cyoteTimer = CyoteTime;
-        clingTimer = clingTimerReset;
-        teleportTimer = teleportTimerReset;
-        firstClingTimer = 0.0d;
-        JumpHangingTimeTimer = 0.0f;         // don't hover for a second after loading
-        // Only crouching is restored literally. Standing the player up under a low
-        // ceiling would embed them in it, so every other saved state becomes airborn
-        // and the state machine settles within a frame or two.
-        if (ReadSavedPlayerState(data) == PlayerStates.crouching)
-        {
-            EnterCrouchingState();
-        }
-        else
-        {
-            CrouchingCollision.Disabled = true;
-            StandingCollision.Disabled = false;
-            PlayerState = PlayerStates.airborn;
-            RefreshStealth();
-        }
-        ResetPhysicsInterpolation();         // harmless if interpolation is off; prevents a visible "slide" if on
-    }
-    /// <summary>Reads the saved player-state name, falling back to airborn for unknown or malformed values.</summary>
-    private static PlayerStates ReadSavedPlayerState(Godot.Collections.Dictionary<string, Variant> data)
-    {
-        if (data.TryGetValue(SaveKeys.State, out Variant s)
-            && s.VariantType == Variant.Type.String
-            && Enum.TryParse(s.AsString(), out PlayerStates parsed)
-            && Enum.IsDefined(typeof(PlayerStates), parsed))
-        {
-            return parsed;
-        }
-        return PlayerStates.airborn;
     }
     /// <summary>
     /// Godot lifecycle hook. Logs that this player instance has been removed from the scene tree.
@@ -301,6 +205,7 @@ public partial class PlayerCharacter : CharacterBody2D
     /// and flashes the sprite. When it expires, control is returned and the player is put
     /// back into the grounded or airborn state.
     /// </summary>
+    /// <param name="delta">Seconds elapsed since the previous physics tick.</param>
     private void UpdateDamageRecovery(double delta)
     {
         if (damagable)
@@ -322,6 +227,7 @@ public partial class PlayerCharacter : CharacterBody2D
         }
     }
     /// <summary>Drains the bullet cooldown and pushes the energy percentage to the UI when it changes.</summary>
+    /// <param name="delta">Seconds elapsed since the previous physics tick.</param>
     private void UpdateBulletCooldown(double delta)
     {
         bulletTimer = bulletTimer > 0.0d ? bulletTimer - delta : 0.0d;
@@ -333,6 +239,8 @@ public partial class PlayerCharacter : CharacterBody2D
         }
     }
     /// <summary>Runs one physics frame of grounded movement: walking, turning, jumping, teleporting, shooting, and crouching.</summary>
+    /// <param name="incomingVelocity">The player's velocity for this tick, modified in place.</param>
+    /// <param name="incomingDelta">Seconds elapsed since the previous physics tick.</param>
     private void DoGroundedPhysics(ref Godot.Vector2 incomingVelocity, double incomingDelta)
     {
         // Refresh coyote time while on the floor, otherwise drain it. When it runs out
@@ -385,9 +293,8 @@ public partial class PlayerCharacter : CharacterBody2D
             if (bulletTimer <= 0.0d)
             {
                 direction = Godot.Vector2.Zero;
-                //aimingSprite.Visible = true;      // optional: remove if the dots replace the arrow
                 UpdateAimSweep(incomingDelta);
-                UpdateTrajectory();               // new
+                UpdateTrajectory();
             }
         }
         else if (Input.IsActionJustReleased("fire"))
@@ -401,6 +308,8 @@ public partial class PlayerCharacter : CharacterBody2D
         sprite_2d.Animation = incomingVelocity.X != 0.0f ? "running" : "default";
     }
     /// <summary>Runs one physics frame of crouching movement: reduced-speed walking, standing up, jumping, and teleporting.</summary>
+    /// <param name="incomingVelocity">The player's velocity for this tick, modified in place.</param>
+    /// <param name="incomingDelta">Seconds elapsed since the previous physics tick.</param>
     private void DoCrouchingPhysics(ref Godot.Vector2 incomingVelocity, double incomingDelta)
     {
         incomingVelocity.Y += gravity * PlayerGravityMultiplier * (float)incomingDelta;
@@ -454,6 +363,8 @@ public partial class PlayerCharacter : CharacterBody2D
     /// Runs one physics frame of airborne movement: gravity, apex hang, variable jump
     /// height, double jump, teleport, and wall-cling detection.
     /// </summary>
+    /// <param name="incomingVelocity">The player's velocity for this tick, modified in place.</param>
+    /// <param name="incomingDelta">Seconds elapsed since the previous physics tick.</param>
     private void DoAirbornPhysics(ref Godot.Vector2 incomingVelocity, double incomingDelta)
     {
         direction = Input.GetVector("left", "right", "up", "down");
@@ -509,6 +420,8 @@ public partial class PlayerCharacter : CharacterBody2D
         sprite_2d.Animation = doubleJumpAvailiable ? "jumping" : "doubleJump";
     }
     /// <summary>Runs one physics frame of wall clinging: a slow slide after the grace period and a directional wall jump.</summary>
+    /// <param name="incomingVelocity">The player's velocity for this tick, modified in place.</param>
+    /// <param name="incomingDelta">Seconds elapsed since the previous physics tick.</param>
     private void DoClingingPhysics(ref Godot.Vector2 incomingVelocity, double incomingDelta)
     {
         if (IsOnFloor())
@@ -543,6 +456,7 @@ public partial class PlayerCharacter : CharacterBody2D
         // Holding "down" (or no horizontal input) just drops off the wall.
     }
     /// <summary>Runs one physics frame of the teleport dash: a fixed horizontal burst that ignores gravity until the timer expires.</summary>
+    /// <param name="incomingDelta">Seconds elapsed since the previous physics tick.</param>
     private void DoTeleportingPhysics(double incomingDelta)
     {
         // Gravity does not apply while teleporting.
@@ -559,6 +473,8 @@ public partial class PlayerCharacter : CharacterBody2D
             EnterAirbornState();
     }
     /// <summary>Runs one physics frame of the damaged state: only gravity is applied; the player has no control until recovery finishes.</summary>
+    /// <param name="incomingVelocity">The player's velocity for this tick, modified in place.</param>
+    /// <param name="incomingDelta">Seconds elapsed since the previous physics tick.</param>
     private void DoDamagedPhysics(ref Godot.Vector2 incomingVelocity, double incomingDelta)
     {
         incomingVelocity.Y += gravity * (float)incomingDelta;
@@ -625,7 +541,7 @@ public partial class PlayerCharacter : CharacterBody2D
     /// Records that the player has entered another overlapping stealth area and refreshes
     /// whether they should currently be hidden.
     /// </summary>
-    /// <example>Call from a stealth zone's body_entered handler: player.IncreaseStealthLayerCount();</example>
+    /// <example>Called by StealthItemDefault when the player enters it, through MessageManager.instance.IncreasePlayerStealthLayerCount();</example>
     public void IncreaseStealthLayerCount()
     {
         StealthLayerCount++;
@@ -635,7 +551,7 @@ public partial class PlayerCharacter : CharacterBody2D
     /// Records that the player has left a stealth area (never dropping below zero) and
     /// refreshes whether they should currently be hidden.
     /// </summary>
-    /// <example>Call from a stealth zone's body_exited handler: player.DecreaseStealthLayerCount();</example>
+    /// <example>Called by StealthItemDefault when the player leaves it, through MessageManager.instance.DecreasePlayerStealthLayerCount();</example>
     public void DecreaseStealthLayerCount()
     {
         StealthLayerCount--;
@@ -651,8 +567,10 @@ public partial class PlayerCharacter : CharacterBody2D
     /// <param name="DamageOriginX">World-space X the damage came from; selects the horizontal knock-back direction.</param>
     /// <param name="DamageOriginY">World-space Y the damage came from; selects the vertical knock-back direction (ignored while on the floor).</param>
     /// <param name="damage">How many points to subtract from the UI health bar. Defaults to 1.</param>
-    /// <returns>Nothing. The player's velocity, invulnerability state, and the UI health bar are updated as side effects.</returns>
-    /// <example>spikeTrap calls player.DamagePLayer(GlobalPosition.X, GlobalPosition.Y, 2);</example>
+    /// <example>
+    /// Called by spike traps and enemies through MessageManager:
+    /// <code>MessageManager.instance.DamagePlayer(this.Position);</code>
+    /// </example>
     public void DamagePLayer(float DamageOriginX = 0.0f, float DamageOriginY = 0.0f, int damage = 1)
     {
         if (!damagable)
@@ -691,8 +609,8 @@ public partial class PlayerCharacter : CharacterBody2D
         }
     }
     /// <summary>
-    /// Spawns a bullet at the aim reticle if the bullet cooldown has elapsed, restarts the
-    /// cooldown, and hides the aiming sprite.
+    /// Spawns a bullet between the aim pivot and aim point if the bullet cooldown has elapsed,
+    /// restarts the cooldown, resets the aim to face forward, and hides the trajectory preview.
     /// </summary>
     private void FireBullet()
     {
@@ -705,14 +623,14 @@ public partial class PlayerCharacter : CharacterBody2D
         Owner.AddChild(shot);
         bulletTimer = BulletResetTime;
         aimingLynchpin.RotationDegrees = sprite_2d.FlipH ? 180.0f : 0.0f;
-        aimingSprite.Visible = false;
         trajectory.Visible = false;
     }
     /// <summary>
-    /// Returns the player to the stored spawn position, clears damage state and velocity,
-    /// and forces the grounded state.
+    /// Returns the player to the stored spawn position, ends the damage timer, clears velocity,
+    /// and forces the grounded state. Invulnerability is lifted on the next physics tick by
+    /// <see cref="UpdateDamageRecovery"/>.
     /// </summary>
-    /// <example>Call when the player falls out of the level: player.ResetPlayerToSpawnPosition();</example>
+    /// <example>Called by UIControl when the player loses a life, through MessageManager.instance.ResetPlayerToSpawnPosition();</example>
     public void ResetPlayerToSpawnPosition()
     {
         GlobalPosition = spawnPosition;
@@ -723,21 +641,21 @@ public partial class PlayerCharacter : CharacterBody2D
     }
     /// <summary>Stores the world position the player will return to when <see cref="ResetPlayerToSpawnPosition"/> is called.</summary>
     /// <param name="incomingPosition">The world-space position to use as the new spawn point.</param>
-    /// <example>Call from a checkpoint: player.SetSpawnPosition(checkpointMarker.GlobalPosition);</example>
+    /// <example>Called by checkpoints and the level start script: MessageManager.instance.SetPlayerSpawnPosition(GlobalPosition);</example>
     public void SetSpawnPosition(Vector2 incomingPosition)
     {
         spawnPosition = incomingPosition;
     }
     /// <summary>Reports how much of the bullet cooldown is still remaining, as a fraction.</summary>
     /// <returns>A value from 0.0 (ready to fire) up to 1.0 (just fired). Never negative.</returns>
-    /// <example>energyBar.Value = player.GetbulletTimePercentageDecimal() * 100.0;</example>
+    /// <example>Read by UIControl on startup through MessageManager.instance.GetbulletTimePercentageOfPlayer().</example>
     public double GetbulletTimePercentageDecimal()
     {
         return bulletTimer > 0.0d ? bulletTimer / BulletResetTime : 0.0d;
     }
     /// <summary>
-    /// Flips the sprite to match horizontal input and, unless the player is firing, snaps
-    /// the aim reticle to point the same way.
+    /// Unless the player is holding fire, flips the sprite to match horizontal input and snaps
+    /// the aim to point the same way. While aiming, facing is left unchanged.
     /// </summary>
     /// <param name="directionX">The horizontal component of the movement input; negative faces left, positive faces right.</param>
     private void FaceHorizontalInput(float directionX)
@@ -751,7 +669,7 @@ public partial class PlayerCharacter : CharacterBody2D
             aimingLynchpin.Rotate((float)Mathf.DegToRad(-180.0d));
     }
     /// <summary>
-    /// Advances the aiming reticle's up-and-down sweep for this frame. The arc depends on
+    /// Advances the aim's up-and-down sweep for this frame. The arc depends on
     /// whether the player faces left or right; <c>aimingRise</c> tracks the sweep direction.
     /// </summary>
     /// <param name="delta">Seconds elapsed this frame; scales how far the reticle rotates.</param>
@@ -763,7 +681,8 @@ public partial class PlayerCharacter : CharacterBody2D
         else
             SweepAimFacingLeft(step);
     }
-    /// <summary>Moves the reticle through its arc while the player faces right (0 degrees down to -80 degrees up).</summary>
+    /// <summary>Moves the aim through its arc while the player faces right (0 degrees, level, up to -80 degrees, nearly straight up).</summary>
+    /// <param name="step">Radians to rotate this frame.</param>
     private void SweepAimFacingRight(float step)
     {
         if (aimingRise)
@@ -791,7 +710,8 @@ public partial class PlayerCharacter : CharacterBody2D
             }
         }
     }
-    /// <summary>Moves the reticle through its arc while the player faces left (180 degrees down to 260 degrees up).</summary>
+    /// <summary>Moves the aim through its arc while the player faces left (180 degrees, level, up to 260 degrees, nearly straight up).</summary>
+    /// <param name="step">Radians to rotate this frame.</param>
     private void SweepAimFacingLeft(float step)
     {
         if (aimingRise)
@@ -819,7 +739,11 @@ public partial class PlayerCharacter : CharacterBody2D
             }
         }
     }
-    /// <summary>Computes the launch velocity the bullet will use and redraws the predicted arc.</summary>
+    /// <summary>
+    /// Computes the launch velocity the bullet will use and redraws the predicted arc. Bounce
+    /// damping is not passed, so the preview uses TrajectoryPreview's default rather than
+    /// <see cref="BulletBounceDamping"/>.
+    /// </summary>
     private void UpdateTrajectory()
     {
         Vector2 spawn = aimingLynchpin.GlobalPosition.Lerp(aimingDirrection.GlobalPosition, 0.5f);
@@ -828,26 +752,4 @@ public partial class PlayerCharacter : CharacterBody2D
         trajectory.Visible = true;
         trajectory.UpdateArc(spawn, launchVelocity, gravity);
     }
-
-    // ---------- save-data readers ----------
-    // JSON returns every number as a double and a hand-edited or corrupt file can contain
-    // anything, so never index the dictionary directly - always go through these.
-    /// <summary>Safely reads a numeric value from a save dictionary, returning a fallback when it is absent or not finite.</summary>
-    private static double ReadDouble(Godot.Collections.Dictionary<string, Variant> d, string key, double fallback)
-    {
-        if (d.TryGetValue(key, out Variant v)
-            && (v.VariantType == Variant.Type.Float || v.VariantType == Variant.Type.Int))
-        {
-            double value = v.AsDouble();
-            if (double.IsFinite(value))
-                return value;
-        }
-        return fallback;
-    }
-    /// <summary>Safely reads a numeric value from a save dictionary as a float.</summary>
-    private static float ReadFloat(Godot.Collections.Dictionary<string, Variant> d, string key, float fallback)
-        => (float)ReadDouble(d, key, fallback);
-    /// <summary>Safely reads a boolean value from a save dictionary, returning a fallback when it is absent or the wrong type.</summary>
-    private static bool ReadBool(Godot.Collections.Dictionary<string, Variant> d, string key, bool fallback)
-        => d.TryGetValue(key, out Variant v) && v.VariantType == Variant.Type.Bool ? v.AsBool() : fallback;
 }

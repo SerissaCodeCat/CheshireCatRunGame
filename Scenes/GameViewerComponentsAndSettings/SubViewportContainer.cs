@@ -31,21 +31,26 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     [Export]
     public SubViewport ViewportLink { get; set; } = null;
     /// <summary>
-    /// Starting level path exposed to the editor for easy setup of the initial level
-    /// to be loaded by the main scene.
+    /// Every level in play order, set in the editor. The first entry is the starting level;
+    /// <see cref="MoveToNextLevel"/> steps through the list and saves store an index into it.
     /// </summary>
-    
     [Export]
     public Godot.Collections.Array<string> LevelPaths { get; set; } = [];
+    /// <summary>Index in <see cref="LevelPaths"/> of the level currently loaded (or about to be). Saved by <see cref="Save"/>.</summary>
     private int currentLevelIndex = 0;
+    /// <summary>The first entry of <see cref="LevelPaths"/>; loaded when no <see cref="NextLevelPath"/> is set.</summary>
     private string StartingLevelPath = null;
     /// <summary>
-    /// System filepath to the next level to be loaded. Should be set by individual level
-    /// doors to allow level-skips through the MessageManager if needed / desired.
+    /// Resource path of the level the next <see cref="LoadLevel"/> call will load. Cleared once that
+    /// level is loaded. Set by <see cref="SetNextLevelPath"/> (for levels outside the list, such as
+    /// level skips or secret levels) or <see cref="SetNextLevelPathByIndex"/>.
     /// </summary>
     public string NextLevelPath { get; set; } = null;
+    /// <summary>Name of the shader uniform that receives the sub-pixel scroll offset.</summary>
     private const string SubPixelOffsetParam = "subpixel_offset";
+    /// <summary>The container's ViewportWholePixelOnlyMovement shader material, or null if none is assigned.</summary>
     private ShaderMaterial pixelMaterial = null;
+    /// <summary>The level scene currently loaded in the SubViewport.</summary>
     private Node currentLevel = null;
     /// <summary>
     /// Godot lifecycle callback. Registers the singleton instance, configures pixel-perfect
@@ -93,7 +98,7 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     /// <code>
     /// Vector2 snapped = truePosition.Round();
     /// GlobalPosition = snapped;
-    /// SubViewportContainer.instance.ViewportWholePixelOnlyMovement(truePosition - snapped);
+    /// SubViewportContainer.Instance.ViewportWholePixelOnlyMovement(truePosition - snapped);
     /// </code>
     /// </example>
     public void ViewportWholePixelOnlyMovement(Vector2 subPixelRemainder)
@@ -113,10 +118,11 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     /// </summary>
     /// <param name="incomingPath">Resource path of the level scene, e.g. "res://Scenes/Level2.tscn".</param>
     /// <example>
-    /// Called by a level door before triggering a transition:
+    /// Intended for level skips or secret levels; currently only called by
+    /// MessageManager.LoadLevelWithPath(), which nothing calls yet:
     /// <code>
-    /// SubViewportContainer.instance.SetNextLevelPath("res://Scenes/Level2.tscn");
-    /// SubViewportContainer.instance.LoadLevel();
+    /// SubViewportContainer.Instance.SetNextLevelPath("res://Scenes/Level2.tscn");
+    /// SubViewportContainer.Instance.LoadLevel();
     /// </code>
     /// </example>
     public void SetNextLevelPath(string incomingPath)
@@ -126,13 +132,14 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     }
     /// <summary>
     /// Sets the index of the level that will be loaded by the next call to <see cref="LoadLevel"/>.
+    /// Also records it as the current level index. Logs an error and changes nothing if the index is out of range.
     /// </summary>
-    /// <param name="incomingIndex">referance to the level position in the LevelPaths array.</param>
+    /// <param name="incomingIndex">Position of the level in the <see cref="LevelPaths"/> list.</param>
     /// <example>
-    /// Called by a level door before triggering a transition:
+    /// Called by <see cref="MoveToNextLevel"/> and when loading a save:
     /// <code>
-    /// SubViewportContainer.instance.SetNextLevelPathByIndex(1);
-    /// SubViewportContainer.instance.LoadLevel();
+    /// SubViewportContainer.Instance.SetNextLevelPathByIndex(1);
+    /// SubViewportContainer.Instance.LoadLevel();
     /// </code>
     /// </example>
     public void SetNextLevelPathByIndex(int incomingIndex)
@@ -148,6 +155,48 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
             return;
         }
     }
+    // ---------- save / load ----------
+    /// <summary>Identifies this node to the <see cref="Savemanager"/> so its saved data is routed back here on load.</summary>
+    public string SaveId => "level";
+    /// <summary>Key the level index is stored under in the save data.</summary>
+    private const string LevelIndexKey = "levelIndex";
+    /// <summary>
+    /// Collects the index of the level the player has reached, for the <see cref="Savemanager"/>
+    /// to write to the save file.
+    /// </summary>
+    /// <returns>A dictionary holding this node's SaveId and the current level index.</returns>
+    /// <example>Called by Savemanager.SaveGame() on every node in the persistThroughSave group.</example>
+    public Godot.Collections.Dictionary<string, Variant> Save()
+    {
+        return new Godot.Collections.Dictionary<string, Variant>()
+        {
+            { "saveId", SaveId },
+            { LevelIndexKey, currentLevelIndex },
+        };
+    }
+    /// <summary>
+    /// Loads the level stored in a save file. The swap is deferred like any other
+    /// <see cref="LoadLevel"/> call, so it is safe to call from a button press.
+    /// </summary>
+    /// <param name="data">A dictionary previously produced by <see cref="Save"/>.</param>
+    /// <returns>True if the saved index was valid and the level is loading; false otherwise.</returns>
+    /// <example>Called by Savemanager.LoadGame() with the line saved under the "level" SaveId.</example>
+    public bool Load(Godot.Collections.Dictionary<string, Variant> data)
+    {
+        int savedIndex = Savemanager.ReadInt(data, LevelIndexKey, -1);
+        if (savedIndex < 0 || savedIndex >= LevelPaths.Count)
+        {
+            GD.PushWarning($"SubViewportContainer.Load: saved level index {savedIndex} is not in LevelPaths.");
+            return false;
+        }
+        SetNextLevelPathByIndex(savedIndex);
+        LoadLevel();
+        return true;
+    }
+    /// <summary>
+    /// Loads the next level in <see cref="LevelPaths"/>, going back to the first level after the last one.
+    /// </summary>
+    /// <example>Called by LevelTransition at the end of a level, through MessageManager.instance.MoveToNextLevel();</example>
     public void MoveToNextLevel()
     {
         currentLevelIndex++;
@@ -165,7 +214,7 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     /// </summary>
     /// <example>
     /// <code>
-    /// SubViewportContainer.instance.LoadLevel();
+    /// SubViewportContainer.Instance.LoadLevel();
     /// </code>
     /// </example>
     public void LoadLevel()
@@ -179,9 +228,10 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     /// <param name="incomingX">Target width in screen pixels.</param>
     /// <param name="incomingY">Target height in screen pixels.</param>
     /// <example>
-    /// Called from a settings menu:
+    /// Intended for the settings menu, but currently only reachable through
+    /// MessageManager.SetViewportResolution(), whose calls are commented out:
     /// <code>
-    /// SubViewportContainer.instance.setResolution(1280, 720); // StretchShrink becomes 2
+    /// SubViewportContainer.Instance.SetResolution(1280, 720); // StretchShrink becomes 2
     /// </code>
     /// </example>
     public void SetResolution(int incomingX = 1920, int incomingY = 1080)
@@ -193,8 +243,8 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
         GetTree().Root.ContentScaleSize = new Vector2I(incomingX, incomingY);
     }
     /// <summary>
-    /// Frees the old level, instantiates the new one, resets the shader offset, and
-    /// re-targets the camera. Runs deferred via <see cref="LoadLevel"/>.
+    /// Frees the old level, instantiates the new one, resets the shader offset, re-targets the
+    /// camera, and snapshots the player's health on entering the level. Runs deferred via <see cref="LoadLevel"/>.
     /// </summary>
     private void PerformLevelSwap()
     {
@@ -218,6 +268,9 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
         ViewportWholePixelOnlyMovement(Vector2.Zero);
         GD.Print("Level loaded successfully: " + levelToLoad);
         MessageManager.instance.SetPlayerAsCameraTarget();
+        // Every level entry (first load, next level, or loading a save) records the health the
+        // player arrived with; that is the health a save made on this level will store.
+        MessageManager.instance.SnapshotPlayerHealthOnLevelEntry();
     }
     /// <summary>
     /// Enables whole-pixel snapping and nearest-neighbour filtering on the SubViewport

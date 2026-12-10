@@ -3,34 +3,53 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 
+/// <summary>
+/// The settings menu, opened from the pause menu: volume sliders for each audio bus, window
+/// resolution, fullscreen and borderless toggles, and control remapping. All controls are disabled
+/// while the menu is hidden. Changes are not saved between game sessions.
+/// </summary>
 public partial class SettingsMenu : Control
 {
+	/// <summary>Master volume slider. Assigned in the inspector.</summary>
 	[Export]
 	private HSlider master;
+	/// <summary>Music volume slider. Assigned in the inspector.</summary>
 	[Export]
 	private HSlider music;
+	/// <summary>Dialogue volume slider. Assigned in the inspector.</summary>
 	[Export]
 	private HSlider dialogue;
+	/// <summary>Sound effects volume slider. Assigned in the inspector.</summary>
 	[Export]
 	private HSlider soundEffects;
+	/// <summary>Quips volume slider. Assigned in the inspector.</summary>
 	[Export]
 	private HSlider quips;
+	/// <summary>Window resolution picker. Assigned in the inspector.</summary>
 	[Export]
 	private OptionButton resolution;
+	/// <summary>Returns to the pause menu. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button backButton;
+	/// <summary>Fullscreen toggle. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.CheckButton fullScreenCheckButton;
+	/// <summary>Borderless window toggle. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.CheckButton borderlessCheckButton;
+	/// <summary>Plays "Transition" forwards to show the menu and backwards to hide it. Assigned in the inspector.</summary>
 	[Export]
 	private AnimationPlayer AnimationPlayer;
+	/// <summary>Scene instanced once per remappable action (inputMappingButton.tscn). Assigned in the inspector.</summary>
 	[Export]
 	private PackedScene InputMappingButton;
+	/// <summary>Restores the default controls. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button resetControlsButton;
+	/// <summary>Container the control remapping buttons are added to. Assigned in the inspector.</summary>
 	[Export]
 	private VBoxContainer ActionList; 
+	/// <summary>The remappable input actions: input map action name to the label shown in the menu.</summary>
 	private Dictionary<String, String> inputActions = new()
 	{
 		["left"] = "Move Left", 
@@ -42,14 +61,27 @@ public partial class SettingsMenu : Control
 		["crouch"] = "Sneak",
 		["fire"] = "Slingshot",
 	};
+	/// <summary>Intended to record which menu opened the settings, so Back returns there. Not used yet; Back always returns to the pause menu.</summary>
 	private enum settingsMenuAccessedFrom
 	{
 		pause,
 		main,
 	}
+	/// <summary>True while waiting for the player to press the new input for an action.</summary>
 	private bool isRemapping = false;
+	/// <summary>The action being remapped, or null when not remapping.</summary>
 	private string actionToRemap = null;
+	/// <summary>The remapping button that was pressed, whose label shows the new input. Null when not remapping.</summary>
 	private Godot.Button remappingButton = null;
+	/// <summary>
+	/// Godot lifecycle callback. Builds the remapping list, connects every control, sets the sliders
+	/// and toggles to the current settings, disables everything (the menu starts hidden), and registers
+	/// with <see cref="MessageManager"/>.
+	/// </summary>
+	/// <example>
+	/// Called automatically by the Godot engine when this node enters the scene tree.
+	/// It is not intended to be called directly from other scripts.
+	/// </example>
 	public override void _Ready()
 	{
 		createActionList();
@@ -101,11 +133,15 @@ public partial class SettingsMenu : Control
 		MessageManager.instance.AddSettingsMenuToMessageManager(this);
 	}
 
+    /// <summary>
+    /// Reloads the default controls from the project settings, discarding any remapping, then rebuilds
+    /// the list with one button per action, labelled with the action's name and its first input.
+    /// </summary>
     private void createActionList()
 	{
 		/////
-		/// following tutorial at:
-		/// https://www.youtube.com/watch?v=ZDPM45cHHlI
+		// following tutorial at:
+		// https://www.youtube.com/watch?v=ZDPM45cHHlI
 		/////
 		InputMap.LoadFromProjectSettings();
 		foreach(Node x in ActionList.GetChildren())
@@ -136,6 +172,9 @@ public partial class SettingsMenu : Control
 		}
 	}
 
+    /// <summary>Remapping button handler. Starts listening for the new input for the action and shows "Listening For Key..." on the button.</summary>
+    /// <param name="button">The remapping button that was pressed.</param>
+    /// <param name="action">The input map action to remap.</param>
     public void onInputButtonPressed(Godot.Button button, string action)
     {
         if (isRemapping == false)
@@ -147,11 +186,21 @@ public partial class SettingsMenu : Control
 		}
     }
 
+	/// <summary>Reset button handler. Restores the default controls from the project settings and rebuilds the list.</summary>
 	private void resetControlsToDefault()
 	{
 		createActionList();
 	}
 
+	   /// <summary>
+	   /// Godot input callback. While remapping, the next key event (a press or a release) or mouse button
+	   /// press replaces all of the action's inputs, updates its label, and is consumed so it does nothing else.
+	   /// </summary>
+	   /// <param name="event">The input event.</param>
+	   /// <example>
+	   /// Called automatically by the Godot engine for every input event.
+	   /// It is not intended to be called directly from other scripts.
+	   /// </example>
 	   public override void _Input(InputEvent @event)
     {
         base._Input(@event);
@@ -181,11 +230,16 @@ public partial class SettingsMenu : Control
 		}
     }
 
+    /// <summary>Shows an input's name on a remapping button's input label.</summary>
+    /// <param name="button">The remapping button to update.</param>
+    /// <param name="event">The input now assigned to the button's action.</param>
     private void updateActionList(Godot.Button button, InputEvent @event)
     {
         button.GetNode<Label>("MarginContainer/HBoxContainer/LabelInput").Text = @event.AsText().TrimSuffix(" - Physical");
     }
 
+    /// <summary>Plays the show animation, enables every control, and focuses the master volume slider.</summary>
+    /// <example>Called by MessageManager.ShowSettingsPage() when Options is pressed in the pause menu.</example>
     public void showAndEnableMenu()
 	{
 		AnimationPlayer.Play("Transition");
@@ -209,6 +263,7 @@ public partial class SettingsMenu : Control
 		resetControlsButton.Disabled = false;
 		master.GrabFocus();
 	}
+	/// <summary>Plays the hide animation and disables every control.</summary>
 	public void hideAndDisableMenu()
 	{
 		AnimationPlayer.PlayBackwards("Transition");
@@ -232,31 +287,48 @@ public partial class SettingsMenu : Control
 		resetControlsButton.Disabled = true;
 
 	}
+	/// <summary>Back button handler. Hides this menu and shows the pause menu again.</summary>
+	/// <example>Also called by MessageManager.MenuNavigationOnEscapeOrBack() when Escape is pressed in the settings menu.</example>
 	public void goBackToPauseMenu()
 	{
 		hideAndDisableMenu();
 		MessageManager.instance.ShowPauseMenu();
 	}
+	/// <summary>Slider handler. Sets the Master bus volume.</summary>
+	/// <param name="incomingValue">Linear volume, where 0 is silent and 1 is full volume.</param>
 	private void changeMasterVolume(double incomingValue)
 	{		
 		SoundManager.instance.changeMasterVolume(incomingValue);
 	}
+	/// <summary>Slider handler. Sets the Music bus volume.</summary>
+	/// <param name="incomingValue">Linear volume, where 0 is silent and 1 is full volume.</param>
 	private void changeMusicVolume(double incomingValue)
 	{		
 		SoundManager.instance.changeMusicVolume(incomingValue);
 	}
+	/// <summary>Slider handler. Sets the Dialogue bus volume.</summary>
+	/// <param name="incomingValue">Linear volume, where 0 is silent and 1 is full volume.</param>
 	private void changeDialogueVolume(double incomingValue)
 	{		
 		SoundManager.instance.changeDialogueVolume(incomingValue);
 	}
+	/// <summary>Slider handler. Sets the SoundEffects bus volume.</summary>
+	/// <param name="incomingValue">Linear volume, where 0 is silent and 1 is full volume.</param>
 	private void changeSoundEffectsVolume(double incomingValue)
 	{		
 		SoundManager.instance.changeSoundEffectsVolume(incomingValue);
 	}
+	/// <summary>Slider handler. Sets the Quips bus volume.</summary>
+	/// <param name="incomingValue">Linear volume, where 0 is silent and 1 is full volume.</param>
 	private void changeQuipsVolume(double incomingValue)
 	{		
 		SoundManager.instance.changeQuipsVolume(incomingValue);
 	}
+	/// <summary>
+	/// Resolution picker handler. Resizes the window to the chosen resolution. The game view is not
+	/// rescaled to match; the calls that would do that are commented out.
+	/// </summary>
+	/// <param name="index">The chosen item: 0 = 1920x1080, 1 = 1366x768, 2 = 1280x720, 3 = 640x360.</param>
 	private void resolutionChanged(long index)
 	{
 		switch (index)
@@ -277,6 +349,10 @@ public partial class SettingsMenu : Control
 				break;
 		}
 	}
+	/// <summary>
+	/// Fullscreen toggle handler. Switches between windowed and fullscreen. Entering fullscreen also
+	/// makes the window borderless and unticks the borderless toggle.
+	/// </summary>
 	private void EnableDisableFullScreen()
 	{
 		if(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Windowed)
@@ -296,6 +372,10 @@ public partial class SettingsMenu : Control
 		}
 
 	}
+	/// <summary>
+	/// Borderless toggle handler. Leaves fullscreen if it is active, then removes or restores the
+	/// window border to match the toggle.
+	/// </summary>
 	private void EnableBorderlessWindow()
 	{
 		var window = GetWindow();
@@ -310,7 +390,7 @@ public partial class SettingsMenu : Control
 			}
 			if ( window.Borderless == false)
 			{
-				//GD.Print("window currently borderless. ACTIVATE THE BORDERS");
+				//GD.Print("window currently has borders. REMOVE THE BORDERS");
 				window.Borderless = true;
 			}
 			borderlessCheckButton.SetPressedNoSignal(true);

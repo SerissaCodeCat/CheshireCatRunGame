@@ -25,7 +25,7 @@ grow_vertical = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
-[node name="SubViewportContainer" type="SubViewportContainer" parent="." unique_id=1238419890 node_paths=PackedStringArray("ViewportLink")]
+[node name="SubViewportContainer" type="SubViewportContainer" parent="." unique_id=1238419890 node_paths=PackedStringArray("ViewportLink") groups=["persistThroughSave"]]
 process_mode = 1
 texture_filter = 1
 material = SubResource("ShaderMaterial_pbw6q")

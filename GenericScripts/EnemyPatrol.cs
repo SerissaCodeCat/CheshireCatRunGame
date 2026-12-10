@@ -1,16 +1,20 @@
 using Godot;
 using System;
-using System.Runtime.CompilerServices;
 
 /// <summary>
 /// The behavioural states an <see cref="EnemyPatrol"/> can be in at any given time.
 /// </summary>
 public enum CurrentState
 {
+    /// <summary>Walking back and forth, turning at walls and ledges.</summary>
     patroling,
+    /// <summary>Running at full speed toward the spotted player.</summary>
     charging,
+    /// <summary>In the air after jumping a gap.</summary>
     jumping,
+    /// <summary>Standing still for an idle break.</summary>
     takingBreak,
+    /// <summary>Stunned by a bullet or by charging into a wall; stands still and flickers.</summary>
     stunned
 }
 
@@ -30,8 +34,9 @@ public partial class EnemyPatrol : CharacterBody2D
     public float acceleration = 15.0f;
 
     /// <summary>
-    /// Initial delay, in seconds, before the enemy will enter <see cref="CurrentState.takingBreak"/>.
-    /// This value is overwritten with a random duration at runtime; see remarks in code review.
+    /// Seconds of patrolling left before the enemy takes a break (<see cref="CurrentState.takingBreak"/>).
+    /// The inspector value has no effect: <see cref="_Ready"/> replaces it with a random 45-120 seconds,
+    /// and it is re-randomised after each break and whenever the player is spotted.
     /// </summary>
     [Export]
     private double idleTimer;
@@ -40,15 +45,15 @@ public partial class EnemyPatrol : CharacterBody2D
     [Export]
     private double stunTime = 3.0d;
 
-    /// <summary>If true, this enemy can damage the player on contact.</summary>
+    /// <summary>Intended to control whether this enemy can damage the player on contact. Not checked by the code yet: contact always damages.</summary>
     [Export]
     private bool canHurtPlayer = true;
 
-    /// <summary>If true, this enemy is able to enter <see cref="CurrentState.stunned"/>.</summary>
+    /// <summary>Intended to control whether this enemy can be stunned. Not checked by the code yet: <see cref="SwitchToStunState"/> always stuns.</summary>
     [Export]
     private bool canBeStunned = true;
 
-    /// <summary>If true, this enemy will actively look for the player via its detection areas.</summary>
+    /// <summary>Intended to control whether this enemy looks for the player with its detection areas. Not checked by the code yet: detection is always on.</summary>
     [Export]
     private bool canDetectPlayer = true;
 
@@ -82,26 +87,14 @@ public partial class EnemyPatrol : CharacterBody2D
     /// <summary>Countdown timer tracking time remaining until another direction change is permitted.</summary>
     private double changeDirectionTimerCurrent;
 
-    /// <summary>Unused at present. Intended to flag whether a wall is present to the enemy's right.</summary>
-    private bool wallToRight = false;
-
     /// <summary>Velocity accumulated and applied during the current physics tick.</summary>
     private Godot.Vector2 finalVelocity;
 
     /// <summary>Current facing/movement direction. True represents facing/moving right, false represents left.</summary>
     private bool direction = true;
 
-    /// <summary>Countdown timer tracking remaining time in <see cref="CurrentState.takingBreak"/>.</summary>
+    /// <summary>Countdown timer tracking remaining time in <see cref="CurrentState.takingBreak"/>. Nothing sets it yet, so a break currently lasts a single physics tick.</summary>
     private double breakTimer = 0.0d;
-
-    /// <summary>Unused at present.</summary>
-    private bool onBreak = false;
-
-    /// <summary>Unused constant zero vector.</summary>
-    private Godot.Vector2 Stop = new Godot.Vector2(0, 0);
-
-    /// <summary>The enemy's standing collision shape.</summary>
-    private CollisionShape2D CollisionBody;
 
     /// <summary>Detects the floor edge ahead, on the right side, so the enemy does not walk off ledges.</summary>
     private ShapeCast2D EdgeDetectionCastRight;
@@ -139,41 +132,20 @@ public partial class EnemyPatrol : CharacterBody2D
     /// <summary>Gravity applied to this enemy every physics tick, read from the project's physics settings.</summary>
     public float gravity = ProjectSettings.GetSetting("physics/2d/default_gravity").AsSingle();
 
-    /// <summary>Random number generator used for idle timer durations.</summary>
+    /// <summary>Random number generator used to pick how long the enemy patrols between breaks.</summary>
     private Random rnd = new Random();
 
     /// <summary>The enemy's animated sprite, used for facing direction and the stun flash effect.</summary>
     private AnimatedSprite2D sprite_2d;
 
-    /// <summary>Cached reference to this node, used when registering with <see cref="MessageManager"/>.</summary>
-    private Node2D enemyNode;
-
     /// <summary>Reference to the player node once detected. Null until the player has been spotted at least once.</summary>
     private Node2D Player = null;
-
-    /// <summary>Unused at present. Intended to track time spent in an attack.</summary>
-    private double attackTimer = 0.0d;
-
-    /// <summary>Unused at present. Intended to represent the delay, in seconds, before an attack triggers.</summary>
-    private double attackOn;
-
-    /// <summary>Unused at present. Intended to flag whether an attack is currently in progress.</summary>
-    private bool attacking;
-
-    /// <summary>Unused at present. Intended to represent the distance within which this enemy can attack.</summary>
-    private float attackRange = 80;
-
-    /// <summary>Unused at present.</summary>
-    private bool stunned = false;
 
     /// <summary>Countdown timer tracking time remaining in <see cref="CurrentState.stunned"/>.</summary>
     private double stunTimer = 0.0d;
 
     /// <summary>Countdown timer controlling the sprite's visibility flicker while stunned.</summary>
     private double flashTimer = 0.0d;
-
-    /// <summary>True while the player is currently standing inside this enemy's <see cref="HurtBox"/>.</summary>
-    private bool PlayerInHurtbox;
 
     /// <summary>The enemy's current behavioural state.</summary>
     public CurrentState CurrentState;
@@ -198,10 +170,7 @@ public partial class EnemyPatrol : CharacterBody2D
 
         HurtBox = GetNode<Area2D>($"HurtBox2D");
         HurtBox.BodyEntered += (body) => PlayerEnteredHurtbox(body);
-        PlayerInHurtbox = false;
         sprite_2d = GetNode<AnimatedSprite2D>($"Sprite2D");
-        enemyNode = this;
-        CollisionBody = GetNode<CollisionShape2D>($"CollisionShapeStanding");
         // set up detection shapes for right and left sides
         EdgeDetectionCastRight = GetNode<ShapeCast2D>($"EdgeDetectionShapeCast2DRight");
         WallDetectionCastRight = GetNode<ShapeCast2D>($"WallDetectionShapeCast2DRight");
@@ -221,8 +190,6 @@ public partial class EnemyPatrol : CharacterBody2D
         JumpDetectionCast1Left.Enabled = false;
         JumpDetectionCast2Left.Enabled = false;
 
-        attacking = false;
-        attackOn = 2.0d; // this will set the timer so that the enemy attacks after 2 seconds of being within range and detecting the player
         changeDirectionTimerCurrent = changeDirectionTimer;
         CurrentState = CurrentState.patroling;
         MessageManager.instance.AddToEnemyDictionary(this);
@@ -231,6 +198,20 @@ public partial class EnemyPatrol : CharacterBody2D
         {
             FlipEntity();
         }
+    }
+
+    /// <summary>
+    /// Godot lifecycle callback. Unregisters this enemy from <see cref="MessageManager"/> so it
+    /// doesn't keep a stale entry after the level is unloaded or the enemy is freed.
+    /// </summary>
+    /// <example>
+    /// Called automatically by the Godot engine when this node leaves the scene tree.
+    /// It is not intended to be called directly from other scripts.
+    /// </example>
+    public override void _ExitTree()
+    {
+        base._ExitTree();
+        MessageManager.instance?.RemoveFromEnemyDictionary(GetInstanceId());
     }
 
     /// <summary>

@@ -1,26 +1,46 @@
 using Godot;
 using System;
 
+/// <summary>
+/// The pause menu: resume, save, load, options, main menu and quit. Opening and closing is driven
+/// by <see cref="MessageManager"/>; the buttons are disabled while the menu is hidden so they
+/// can't be pressed or focused.
+/// </summary>
 public partial class PauseMenu : Control 
 {
+	/// <summary>Closes the menu and unpauses. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button ResumeButton;
+	/// <summary>Saves the game. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button SaveButton;
+	/// <summary>Loads the saved game and closes the menu. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button LoadButton;
+	/// <summary>Opens the settings menu. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button OptionsButton;
+	/// <summary>Quits the game. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button QuitButton;
+	/// <summary>Intended to return to the main menu. Does nothing yet. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button MainMenuButton;
+	/// <summary>Plays "PauseAnimation" forwards to show the menu and backwards to hide it.</summary>
 	[Export]
 	private AnimationPlayer AnimationPlayer;
 
 	////////////////////////////////
-	/// READY FUNCTION /////////////
+	// READY FUNCTION //////////////
 	////////////////////////////////
+	/// <summary>
+	/// Godot lifecycle callback. Registers with <see cref="MessageManager"/>, connects every button,
+	/// and starts with the buttons disabled because the menu starts hidden.
+	/// </summary>
+	/// <example>
+	/// Called automatically by the Godot engine when this node enters the scene tree.
+	/// It is not intended to be called directly from other scripts.
+	/// </example>
 	public override void _Ready()
 	{
 		MessageManager.instance.AddPauseMenuToMessageManager(this);
@@ -36,57 +56,74 @@ public partial class PauseMenu : Control
 	}
 
     //////////////////////////////////
-    /// BUTTON FUNCTIONS /////////////
+    // BUTTON FUNCTIONS //////////////
     //////////////////////////////////
 
+    /// <summary>Resume button handler. Closes the menu the same way the Escape key does.</summary>
     private void ResumePressed()
 	{
 		MessageManager.instance.MenuNavigationOnEscapeOrBack();
 	}
-	//resumes game from where we left off. 
+	/// <summary>Plays the hide animation and disables the buttons. Unpausing is done by MessageManager.</summary>
+	/// <example>Called by MessageManager.MenuNavigationOnEscapeOrBack() when closing the menu.</example>
 	public void Resume()
 	{
 		AnimationPlayer.PlayBackwards("PauseAnimation");
 		DisableButtons();
 	}
+	/// <summary>Plays the show animation, enables the buttons, and focuses Resume. Pausing the tree is done by MessageManager.</summary>
+	/// <example>Called by MessageManager.MenuNavigationOnEscapeOrBack() when opening the menu.</example>
 	public void Pause()
 	{
 		ResumeButton.GrabFocus(); // makes the resume button be the default highlighted button
 		AnimationPlayer.Play("PauseAnimation");
 		EnableButtons();
 	}
+	/// <summary>Hides the menu instantly (no animation) and disables the buttons, e.g. while the settings menu is open.</summary>
 	public void HidePauseMenu()
 	{
 		DisableButtons();
 		this.Visible = false;
 	}
+	/// <summary>Shows the menu instantly (no animation), enables the buttons, and focuses Resume.</summary>
+	/// <example>Called when returning from the settings menu, through MessageManager.instance.ShowPauseMenu();</example>
 	public void ShowPauseMenu()
 	{
 		ResumeButton.GrabFocus(); // makes the resume button be the default highlighted button
 		EnableButtons();
 		this.Visible = true;
 	}
+	/// <summary>Save button handler. Saves the game to slot 1.</summary>
 	public void SaveButtonPressed()
 	{
 		Savemanager.instance.SaveGame();
 	}
+	/// <summary>Load button handler. Loads slot 1 and, if a save was found, closes the menu and unpauses.</summary>
 	private void LoadButtonPressed()
     {
-		Savemanager.instance.LoadGame();
+		// Loading swaps the level, so close the pause menu and unpause, the same as pressing Resume.
+		if (Savemanager.instance.LoadGame())
+		{
+			MessageManager.instance.MenuNavigationOnEscapeOrBack();
+		}
 	}
+	/// <summary>Options button handler. Hides this menu and opens the settings menu.</summary>
 	public void OptionsButtonPressed()
 	{
 		HidePauseMenu();
 		MessageManager.instance.ShowSettingsPage();
 	}
+	/// <summary>Quit button handler. Closes the game.</summary>
 	public void QuitButtonPressed()
 	{
 		GetTree().Quit();
 	}
+	/// <summary>Main menu button handler. Does nothing yet; there is no main menu.</summary>
 	public void MainMenuButtonPressed()
 	{
 		//INSERT RETURN TO MAIN MENU HERE
 	}
+	/// <summary>Disables every button in the menu.</summary>
 	private void DisableButtons()
 	{
 		ResumeButton.Disabled = true;
@@ -96,6 +133,7 @@ public partial class PauseMenu : Control
 		QuitButton.Disabled = true;
 		MainMenuButton.Disabled = true;
 	}
+	/// <summary>Enables every button in the menu.</summary>
 	private void EnableButtons()
 	{
 		ResumeButton.Disabled = false;

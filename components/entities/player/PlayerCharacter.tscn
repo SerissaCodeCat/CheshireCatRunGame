@@ -8,7 +8,6 @@
 [ext_resource type="Texture2D" uid="uid://bp3b51jdwbd1u" path="res://Images/Animated/Appearing (96x96).png" id="4_bv3y1"]
 [ext_resource type="Texture2D" uid="uid://3lilkk4qeaub" path="res://Images/Animated/Run (32x32).png" id="5_wjw48"]
 [ext_resource type="Texture2D" uid="uid://coa8eqin646m3" path="res://Images/Animated/Desappearing (96x96).png" id="7_kuqpw"]
-[ext_resource type="Texture2D" uid="uid://clxid87x65b57" path="res://Images/Static/GameInteractions/DirrectionalArrow.png" id="9_c5ha8"]
 [ext_resource type="Script" uid="uid://di4xkpb4dl3eb" path="res://components/entities/player/TrajectoryPreview.cs" id="10_mfnvq"]
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_w4qx4"]
@@ -447,7 +446,7 @@ size = Vector2(21, 14)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_mfnvq"]
 
-[node name="Player" type="CharacterBody2D" unique_id=1334160596 groups=["persistThroughSave"]]
+[node name="Player" type="CharacterBody2D" unique_id=1334160596]
 light_mask = 64
 visibility_layer = 64
 texture_filter = 1
@@ -495,13 +494,6 @@ collide_with_areas = true
 
 [node name="aimingDirection" type="Node2D" parent="aimingLynchpin" unique_id=811891212]
 position = Vector2(128, 0)
-
-[node name="aimingSprite" type="Sprite2D" parent="aimingLynchpin" unique_id=1032450229]
-texture_filter = 1
-texture_repeat = 1
-position = Vector2(29, 0)
-scale = Vector2(0.5, 0.5)
-texture = ExtResource("9_c5ha8")
 
 [node name="ShapeCast2DWallCheck" type="ShapeCast2D" parent="." unique_id=179772153]
 position = Vector2(0, 4)

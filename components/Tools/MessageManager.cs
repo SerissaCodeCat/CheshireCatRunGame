@@ -2,8 +2,15 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
+/// <summary>
+/// Autoloaded singleton that passes messages between systems that don't hold references to each
+/// other: the player, enemies, buttons, camera, viewport, HUD and menus. Each registers itself
+/// here in its _Ready, and other scripts call methods on <see cref="instance"/> to reach them.
+/// It also handles the Escape key for the menus, and keeps running while the game is paused.
+/// </summary>
 public partial class MessageManager : Node2D
 {
+    /// <summary>Which menu is open, used to decide what Escape does.</summary>
     private enum MenuState
     {
         closed,
@@ -11,49 +18,88 @@ public partial class MessageManager : Node2D
         settingsMenu,
         mainMenu,
     }
+    /// <summary>The menu currently open.</summary>
     private MenuState currentMenuState;
+    /// <summary>The single MessageManager, set in <see cref="_Ready"/> so any script can reach it.</summary>
     public static MessageManager instance { get; private set; }
+    /// <summary>Enemies in the current level, by instance ID, so a bullet can stun the enemy it hit.</summary>
     private Dictionary<ulong, EnemyPatrol> enemies = new System.Collections.Generic.Dictionary<ulong, EnemyPatrol>();
+    /// <summary>Buttons in the current level, by instance ID, so a bullet can press the button it hit.</summary>
     private Dictionary<ulong, Button> interactables = new System.Collections.Generic.Dictionary<ulong, Button>();
+    /// <summary>The current level's player. Replaced when a new level's player registers.</summary>
     private PlayerCharacter playerMessagerLink = null;
+    /// <summary>The current level's camera. Replaced when a new level's camera registers.</summary>
     private PixelPerfectCamera cameraLink = null;
+    /// <summary>The viewport container that loads and displays levels.</summary>
     private SubViewportContainer viewportLink = null;
+    /// <summary>The HUD, which also owns the player's health and lives.</summary>
     private UIControl UIControlLink = null;
+    /// <summary>The settings menu.</summary>
     private SettingsMenu SettingsMenuLink = null;
+    /// <summary>The pause menu.</summary>
     private PauseMenu pauseMenuLink = null;
 
+    /// <summary>Godot lifecycle callback. Stores the singleton and makes this node keep processing while the game is paused.</summary>
+    /// <example>
+    /// Called automatically by the Godot engine when this node enters the scene tree.
+    /// It is not intended to be called directly from other scripts.
+    /// </example>
     public override void _Ready()
     {
-        instance = this; //ensure that this is the ONLY message manager
+        instance = this; //store the singleton so any script can reach it
         this.ProcessMode = ProcessModeEnum.Always; //set the message manager to ALWAYS be active
     }
-    //set up the Dictionaries and links for messages to be handled by the manager
+    // ---------- registration: systems add themselves here so messages can reach them ----------
+    /// <summary>Registers an enemy so bullets can stun it.</summary>
+    /// <param name="enemyInstance">The enemy to register.</param>
+    /// <example>Called in EnemyPatrol._Ready(): MessageManager.instance.AddToEnemyDictionary(this);</example>
     public void AddToEnemyDictionary(EnemyPatrol enemyInstance)
     {
         enemies.Add(enemyInstance.GetInstanceId(), enemyInstance);
         GD.Print("added Enemy with ID of: " + enemyInstance.GetInstanceId());
     }
+    /// <summary>
+    /// Unregisters an enemy. Only forgets it; does not free it. Does nothing if the ID isn't registered.
+    /// </summary>
+    /// <param name="enemyInstanceID">The enemy's instance ID.</param>
+    /// <example>Called in EnemyPatrol._ExitTree(), so entries are dropped whenever a level is unloaded or an enemy is freed.</example>
     public void RemoveFromEnemyDictionary(ulong enemyInstanceID)
     {
-        enemies[enemyInstanceID].Free();
-        enemies.Remove(enemyInstanceID);
-        GD.Print("Removed Enemy with ID of: " + enemyInstanceID);
+        if (enemies.Remove(enemyInstanceID))
+        {
+            GD.Print("Removed Enemy with ID of: " + enemyInstanceID);
+        }
     }
+    /// <summary>Registers a button so bullets can press it.</summary>
+    /// <param name="buttonInstance">The button to register.</param>
+    /// <example>Called in Button._Ready(): MessageManager.instance.AddToInteractableDictionary(this);</example>
     public void AddToInteractableDictionary(Button buttonInstance)
     {
         interactables.Add(buttonInstance.GetInstanceId(), buttonInstance);
         GD.Print("added Interactable with ID of: " + buttonInstance.GetInstanceId());
     }
+    /// <summary>
+    /// Unregisters a button. Only forgets it; does not free it. Does nothing if the ID isn't registered.
+    /// </summary>
+    /// <param name="buttonInstanceID">The button's instance ID.</param>
+    /// <example>Called in Button._ExitTree(), so entries are dropped whenever a level is unloaded or a button is freed.</example>
     public void RemoveFromInteractableDictionary(ulong buttonInstanceID)
     {
-        interactables[buttonInstanceID].Free();
-        interactables.Remove(buttonInstanceID);
-        GD.Print("Removed interactable with ID of: " + buttonInstanceID);
+        if (interactables.Remove(buttonInstanceID))
+        {
+            GD.Print("Removed interactable with ID of: " + buttonInstanceID);
+        }
     }
+    /// <summary>Registers the current level's camera, replacing the previous one.</summary>
+    /// <param name="Camera">The camera to register.</param>
+    /// <example>Called in PixelPerfectCamera._Ready().</example>
     public void AddCameraToMessager(PixelPerfectCamera Camera)
     {
             cameraLink = Camera;
     }
+    /// <summary>Registers the current level's player, replacing the previous one.</summary>
+    /// <param name="player">The player to register.</param>
+    /// <example>Called in PlayerCharacter._Ready().</example>
     public void AddPlayerToMessageManager(PlayerCharacter player)
     {
         if (playerMessagerLink == null)
@@ -66,24 +112,29 @@ public partial class MessageManager : Node2D
         }
         GD.Print("player added to message manager with IDvalue of: " + playerMessagerLink.GetInstanceId());
     }
+    /// <summary>
+    /// Frees the registered player and camera immediately, before a level change. Only called by
+    /// <see cref="LoadLevelWithPath"/>. Untested: the new level loads at the end of the frame, so
+    /// until then anything that messages the player or camera (an enemy touching the player, the
+    /// HUD) would reach a freed object and throw.
+    /// </summary>
     public void FlushLevelData()
     {
         playerMessagerLink.Free();
         cameraLink.Free();
-        foreach (var x in interactables.Keys)
-        {
-            RemoveFromInteractableDictionary(x);
-        }
-        foreach (var y in enemies.Keys)
-        {
-            RemoveFromEnemyDictionary(y);
-        }
-        //enemies = new Dictionary<ulong, EnemyPatrol>();
+        // Enemies and interactables remove themselves from their dictionaries in _ExitTree
+        // when the level is unloaded, so there is nothing to clear here.
     }
+    /// <summary>Registers the viewport container that loads levels.</summary>
+    /// <param name="incomingViewport">The viewport container.</param>
+    /// <example>Called in SubViewportContainer._Ready().</example>
     public void AddViewportToMessager(SubViewportContainer incomingViewport)
     {
         viewportLink = incomingViewport;
     }
+    /// <summary>Registers the HUD. Only the first one registered is kept.</summary>
+    /// <param name="incomingUIControl">The HUD.</param>
+    /// <example>Called in UIControl._Ready().</example>
     public void AddUIControlToMessageManager(UIControl incomingUIControl)
     {
         if (UIControlLink == null)
@@ -91,6 +142,9 @@ public partial class MessageManager : Node2D
             UIControlLink = incomingUIControl;
         }
     }
+    /// <summary>Registers the pause menu. Only the first one registered is kept.</summary>
+    /// <param name="incomingPauseMenu">The pause menu.</param>
+    /// <example>Called in PauseMenu._Ready().</example>
     public void AddPauseMenuToMessageManager(PauseMenu incomingPauseMenu)
     {
         if(pauseMenuLink == null)
@@ -98,6 +152,9 @@ public partial class MessageManager : Node2D
             pauseMenuLink = incomingPauseMenu;
         }
     }
+    /// <summary>Registers the settings menu. Only the first one registered is kept.</summary>
+    /// <param name="incomingSettingsMenu">The settings menu.</param>
+    /// <example>Called in SettingsMenu._Ready().</example>
     public void AddSettingsMenuToMessageManager(SettingsMenu incomingSettingsMenu)
     {
         if (SettingsMenuLink == null)
@@ -106,10 +163,16 @@ public partial class MessageManager : Node2D
         }
     }
 
-    /// <summary>
-    /// ////////////////////////////////////////////////////////////////////////
-    /// //////////// MESSAGES TO MENU SYSTEM ///////////////////////////////////
-    /// ////////////////////////////////////////////////////////////////////////
+    ////////////////////////////////////////////////////////////////////////////
+    //////////////// MESSAGES TO MENU SYSTEM ///////////////////////////////////
+    ////////////////////////////////////////////////////////////////////////////
+
+    /// <summary>Godot input callback. Pressing the Escape action opens, backs out of, or closes the menus.</summary>
+    /// <param name="event">The input event.</param>
+    /// <example>
+    /// Called automatically by the Godot engine for every input event.
+    /// It is not intended to be called directly from other scripts.
+    /// </example>
     public override void _Input(InputEvent @event)
     {
         if (@event.IsActionPressed("Escape"))
@@ -118,6 +181,11 @@ public partial class MessageManager : Node2D
         }
     }
 
+    /// <summary>
+    /// Steps through the menus: with no menu open it pauses the game and opens the pause menu; in the
+    /// pause menu it closes it and unpauses; in the settings menu it goes back to the pause menu.
+    /// </summary>
+    /// <example>Called by Escape, the pause menu's Resume button, and after a successful load.</example>
     public void MenuNavigationOnEscapeOrBack()
     {
         if(currentMenuState == MenuState.closed)
@@ -152,59 +220,100 @@ public partial class MessageManager : Node2D
     } 
     
     ////////////////////////////////////////////////////////////////////////////
-    //////////////// MESSGES TO PLAYER Node ////////////////////////////////////
+    //////////////// MESSAGES TO PLAYER Node ///////////////////////////////////
     ////////////////////////////////////////////////////////////////////////////
 
-    //damage the player, and note where the damage came from so that player node can react physically to the damage.
+    /// <summary>Damages the player, knocking them away from where the damage came from. Ignored while the player is invulnerable.</summary>
+    /// <param name="damageComingFrom">World position of the damage source.</param>
+    /// <param name="damage">Amount of damage. Defaults to 1.</param>
+    /// <example>Called by spike traps and enemies: MessageManager.instance.DamagePlayer(this.Position);</example>
     public void DamagePlayer(Godot.Vector2 damageComingFrom, int damage = 1)
     {
         playerMessagerLink.DamagePLayer(damageComingFrom.X, damageComingFrom.Y, damage);
     }
+    /// <summary>Removes all of the player's health, costing them a life.</summary>
+    /// <example>Called by kill zones and instant-kill enemies.</example>
     public void KillPlayer()
     {   
         UIControlLink.KillPlayer();
     }
-    //damage without the bounce. usefull for environmental damage like gas / steam / heat  ect.
+    /// <summary>
+    /// Damages the player without knock-back, by changing their health directly. Intended for
+    /// environmental damage like gas, steam or heat. Nothing calls it yet.
+    /// </summary>
+    /// <param name="damage">Amount of damage. Defaults to 1.</param>
     public void SendPlayerNonePhysicalDamage(int damage = 1)
     {
         //skips the player body, effecting life dirrectly, and not triggering physical reactions / knockback
         UIControlLink.DecreaseCurrentHealthBy(damage);
     }
+    /// <summary>Gets the player's remaining slingshot cooldown.</summary>
+    /// <returns>From 0.0 (ready to fire) to 1.0 (just fired).</returns>
+    /// <example>Read by UIControl._Ready() to draw the energy bar.</example>
     public double GetbulletTimePercentageOfPlayer()
     {
         return playerMessagerLink.GetbulletTimePercentageDecimal();
     }
+    /// <summary>Reduces the player's health in the HUD, which handles losing a life.</summary>
+    /// <param name="incomingDamage">Amount of damage. Defaults to 1.</param>
+    /// <example>Called by PlayerCharacter.DamagePLayer().</example>
     public void DecreaseUICurrentHealthBy(int incomingDamage = 1)
     {
         UIControlLink.DecreaseCurrentHealthBy(incomingDamage);
     }
+    /// <summary>Heals the player in the HUD, up to their max health. Nothing calls it yet.</summary>
+    /// <param name="incomingHealing">Amount to heal. Defaults to 1.</param>
     public void IncreaseUICurrentHealthBy(int incomingHealing = 1)
     {
         UIControlLink.IncreaseCurrentHealthBy(incomingHealing);
     }
+    /// <summary>
+    /// Records the player's health on entering a level, so a later save stores that value.
+    /// Only updates the in-memory snapshot; does not save.
+    /// </summary>
+    /// <example>Called by SubViewportContainer each time a level finishes loading.</example>
+    public void SnapshotPlayerHealthOnLevelEntry()
+    {
+        UIControlLink?.SnapshotHealthOnLevelEntry();
+    }
+    /// <summary>Updates the HUD energy bar.</summary>
+    /// <param name="incomingPercentage">Remaining slingshot cooldown, from 0.0 (ready) to 1.0 (just fired).</param>
+    /// <example>Called by the player whenever the cooldown changes.</example>
     public void SendEnegyPercentageTotalToUI(double incomingPercentage)
     {
         UIControlLink.SetEnergyPercentageTo(incomingPercentage);
     }
+    /// <summary>Sets where the player respawns after losing a life.</summary>
+    /// <param name="incomingPosition">World position of the new spawn point.</param>
+    /// <example>Called by checkpoints and the level start script.</example>
     public void SetPlayerSpawnPosition(Vector2 incomingPosition)
     {
         playerMessagerLink.SetSpawnPosition(incomingPosition);
     }
+    /// <summary>Sends the player back to their spawn point.</summary>
+    /// <example>Called by UIControl when the player loses a life.</example>
     public void ResetPlayerToSpawnPosition()
     {
         playerMessagerLink.ResetPlayerToSpawnPosition();
     }
+    /// <summary>Tells the player they have entered another stealth area.</summary>
+    /// <example>Called by StealthItemDefault when the player enters it.</example>
     public void IncreasePlayerStealthLayerCount()
     {
         playerMessagerLink.IncreaseStealthLayerCount();
     }
+    /// <summary>Tells the player they have left a stealth area.</summary>
+    /// <example>Called by StealthItemDefault when the player leaves it.</example>
     public void DecreasePlayerStealthLayerCount()
     {
         playerMessagerLink.DecreaseStealthLayerCount();
     }
     ////////////////////////////////////////////////////////////////////////////
-    ///////////////////// MESSAGES TO NPSs /////////////////////////////////////
+    ///////////////////// MESSAGES TO NPCs /////////////////////////////////////
     ////////////////////////////////////////////////////////////////////////////
+    /// <summary>Stuns the registered enemy with this instance ID.</summary>
+    /// <param name="ID">The enemy's instance ID. Throws if no enemy has this ID.</param>
+    /// <example>Called by a bullet that hits a body whose name contains "Enemy".</example>
     public void StunEnemyWithID(ulong ID)
     {
         enemies[ID].SwitchToStunState();
@@ -212,6 +321,9 @@ public partial class MessageManager : Node2D
     ///////////////////////////////////////////////////////////////////////////
     //// MESSAGES TO INTERACTABLE ELEMENTS ////////////////////////////////////
     ///////////////////////////////////////////////////////////////////////////
+    /// <summary>Presses the registered button with this instance ID.</summary>
+    /// <param name="ID">The button's instance ID. Throws if no button has this ID.</param>
+    /// <example>Called by a bullet that hits a body whose name contains "Button".</example>
     public void ActivateInteractableWithID(ulong ID)
     {
         interactables[ID].Activate();
@@ -220,7 +332,8 @@ public partial class MessageManager : Node2D
     /////////////////MESSAGES TO CAMERA ////////////////////////////////////////
     ////////////////////////////////////////////////////////////////////////////
 
-    //camera will smoothly follow target.
+    /// <summary>Makes the camera follow the player, snapping straight to them. Prints a message if no player is registered.</summary>
+    /// <example>Called by SubViewportContainer after each level loads.</example>
     public void SetPlayerAsCameraTarget()
     {
         if (playerMessagerLink != null)
@@ -228,7 +341,12 @@ public partial class MessageManager : Node2D
         else
             GD.Print("No player character to link camera to!");
     }
-    //useful for zooming the camera to a point of interest
+    /// <summary>
+    /// Makes the camera follow a node, snapping straight to it. Useful for showing a point of
+    /// interest. With no node given, the camera follows the player.
+    /// </summary>
+    /// <param name="target">The node to follow, or null for the player.</param>
+    /// <example>Called by the level start script: MessageManager.instance.SetCameraTarget();</example>
     public void SetCameraTarget(Node2D target = null)
     {
         if (target == null)
@@ -241,17 +359,22 @@ public partial class MessageManager : Node2D
             cameraLink.SetCameraTarget(target);
         }
     }
-    //move camera instantly to location. no smoothing.
+    /// <summary>Moves the camera instantly to a world position and stops it following anything. Nothing calls it yet.</summary>
+    /// <param name="incomingPosition">World position to move the camera to.</param>
     public void SetCameraPosition(Vector2 incomingPosition)
     {
         cameraLink.MoveCameraToPosition(incomingPosition);
     }
-    //set player as follow target, and set starting possition to player's location.
+    /// <summary>Moves the camera to the player and makes it follow them.</summary>
+    /// <example>Called by the level start script.</example>
     public void SetCameraStartPosition()
     {
         cameraLink.MoveCameraToPosition(playerMessagerLink.Position);
         cameraLink.SetCameraTarget(playerMessagerLink);
     }
+    /// <summary>Gets the camera's position.</summary>
+    /// <returns>The camera's world position.</returns>
+    /// <example>Read by AudioQueue2D to work out how far away a sound is.</example>
     public Vector2 GetCameraCurrentPosition()
     {
         return cameraLink.GlobalPosition;
@@ -260,6 +383,11 @@ public partial class MessageManager : Node2D
     ///////////////////////////////////////////////////////////////////////////
     ///////////////// SHADER UPDATES //////////////////////////////////////////
     ///////////////////////////////////////////////////////////////////////////
+    /// <summary>
+    /// Passes the camera's sub-pixel remainder to the viewport shader. Nothing calls it yet; the
+    /// camera calls SubViewportContainer.Instance directly.
+    /// </summary>
+    /// <param name="incomingPosition">The camera's sub-pixel remainder, in game pixels.</param>
     public void UpdateViewportWholePixelOnlyMovement(Vector2 incomingPosition)
     {
         viewportLink.ViewportWholePixelOnlyMovement(incomingPosition);
@@ -267,6 +395,8 @@ public partial class MessageManager : Node2D
     ///////////////////////////////////////////////////////////////////////////
     ///////////////// MESSAGES TO Viewport ////////////////////////////////////
     ///////////////////////////////////////////////////////////////////////////
+    /// <summary>Opens the settings menu.</summary>
+    /// <example>Called by the pause menu's Options button.</example>
     public void ShowSettingsPage()
     {
         if(SettingsMenuLink != null)
@@ -276,6 +406,7 @@ public partial class MessageManager : Node2D
             GD.Print("menu state set to SETTINGS");
         }
     }
+    /// <summary>Closes the settings menu without showing the pause menu. Nothing calls it yet.</summary>
     public void HideSettingsPage()
     {
         if(SettingsMenuLink != null)
@@ -285,6 +416,8 @@ public partial class MessageManager : Node2D
             GD.Print("menu state set to PAUSE");
         }
     }
+    /// <summary>Shows the pause menu again.</summary>
+    /// <example>Called when going back from the settings menu.</example>
     public void ShowPauseMenu()
     {
         if(pauseMenuLink != null)
@@ -294,6 +427,14 @@ public partial class MessageManager : Node2D
             GD.Print("menu state set to PAUSE");
         }
     }
+    /// <summary>
+    /// Loads a level by resource path, for levels outside the level list such as level skips or secret
+    /// levels. Nothing calls it yet, so it is untested. It calls <see cref="FlushLevelData"/> (see the
+    /// warning there), and it does not update the current level index, so a save made in that level
+    /// records the wrong level. The pause/unpause around the swap has no effect, because the swap
+    /// itself is deferred to the end of the frame.
+    /// </summary>
+    /// <param name="levelPath">Resource path of the level scene.</param>
     public void LoadLevelWithPath(String levelPath)
     {
         //pause all physics based processes!
@@ -307,29 +448,35 @@ public partial class MessageManager : Node2D
         GetTree().Paused = false;
     }
 
+    /// <summary>Loads the next level in the level list.</summary>
+    /// <example>Called by LevelTransition at the end of a level.</example>
     public void MoveToNextLevel()
     {
         viewportLink.MoveToNextLevel();
     }
 
+    /// <summary>Resizes the game view to a resolution using whole-number scaling. Nothing calls it yet; the settings menu's calls are commented out.</summary>
+    /// <param name="incomingX">Width in screen pixels.</param>
+    /// <param name="incomingY">Height in screen pixels.</param>
     public void SetViewportResolution(int incomingX = 1920, int incomingY = 1080)
     {
         viewportLink.SetResolution(incomingX, incomingY);
     }
 
-    /// <summary>
-    /// ////////////////////////////////////////////////////////////////////////
-    /// //////////// MESSAGES TO WHOLE SYSTEM //////////////////////////////////
-    /// ////////////////////////////////////////////////////////////////////////
+    ////////////////////////////////////////////////////////////////////////////
+    //////////////// MESSAGES TO WHOLE SYSTEM //////////////////////////////////
+    ////////////////////////////////////////////////////////////////////////////
 
  
     ///////////////////////////////////////////////////////////////////////////
     ///////// DEBUGGING AND CRASH HANDLERS ////////////////////////////////////
     ///////////////////////////////////////////////////////////////////////////
+    /// <summary>Placeholder crash handler. Nothing calls it; it throws a NotImplementedException.</summary>
     private Exception NotImplementedException()
     {
         throw new NotImplementedException();
     }
+    /// <summary>Placeholder crash handler for a missing player. Nothing calls it; it throws a NotImplementedException.</summary>
     private Exception PlayerNotFoundException()
     {
         throw new NotImplementedException();
