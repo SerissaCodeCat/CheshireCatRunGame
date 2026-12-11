@@ -7,10 +7,13 @@
 [ext_resource type="AudioStream" uid="uid://wcyb7x3rtgmd" path="res://Audio/Sfx/BulletHit/bulletHit2.wav" id="5_rewl7"]
 [ext_resource type="AudioStream" uid="uid://dk4otnbd8r7hr" path="res://Audio/Sfx/BulletHit/bulletHit3.wav" id="6_b1rhl"]
 [ext_resource type="AudioStream" uid="uid://dek32e4do55ij" path="res://Audio/Music/testMusic/wildlyInaproprietMusicTrackRoyalytFree.mp3" id="7_eybwt"]
+[ext_resource type="AudioStream" uid="uid://bae0qpd1u1t0c" path="res://Audio/Sfx/Siren/Siren.wav" id="8_xt70v"]
 
 [node name="SoundManager" type="Node2D" unique_id=1379158155]
 process_mode = 3
 script = ExtResource("1_4y1a0")
+
+[node name="SoundListener" type="AudioListener2D" parent="." unique_id=1928374650]
 
 [node name="bulletImpactSoundPool" parent="." unique_id=330491651 instance=ExtResource("2_1xhrk")]
 
@@ -38,3 +41,10 @@ bus = &"SoundEffects"
 [node name="AudioStreamPlayerTestMusic" type="AudioStreamPlayer" parent="." unique_id=1643791617]
 stream = ExtResource("7_eybwt")
 bus = &"Music"
+
+[node name="SirenSoundPool" parent="." unique_id=663749662 instance=ExtResource("2_1xhrk")]
+
+[node name="AudioQueue" parent="SirenSoundPool" unique_id=517940946 instance=ExtResource("3_ij4k4")]
+
+[node name="AudioStreamPlayer2D" type="AudioStreamPlayer2D" parent="SirenSoundPool/AudioQueue" unique_id=1140007248]
+stream = ExtResource("8_xt70v")

@@ -243,11 +243,14 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
         GetTree().Root.ContentScaleSize = new Vector2I(incomingX, incomingY);
     }
     /// <summary>
-    /// Frees the old level, instantiates the new one, resets the shader offset, re-targets the
-    /// camera, and snapshots the player's health on entering the level. Runs deferred via <see cref="LoadLevel"/>.
+    /// Stops positional sound effects, frees the old level, instantiates the new one, resets the
+    /// shader offset, re-targets the camera, and snapshots the player's health on entering the
+    /// level. Runs deferred via <see cref="LoadLevel"/>.
     /// </summary>
     private void PerformLevelSwap()
     {
+        // Playing sounds keep the old level's coordinates, which mean nothing in the new level.
+        SoundManager.instance.StopAllSoundEffects();
         if (currentLevel != null && IsInstanceValid(currentLevel))
         {
             GD.Print("Freeing current level...");

@@ -18,9 +18,6 @@ public partial class AudioQueue2D : Node
 	/// </summary>
 	[Export]
 	public int maxNumberOfConcurrentSounds { get; set; } = 1;
-	/// <summary>Scales the distance between the sound and the camera, making sounds seem further away (and quieter) than they are.</summary>
-	[Export]
-	public int percievedDistanceMultiplier = 5;
 	/// <summary>Not used by the code yet.</summary>
 	[Export]
 	public int volume = 100;
@@ -79,31 +76,36 @@ public partial class AudioQueue2D : Node
 
 	/// <summary>
 	/// Plays the sound on the next player in the queue, unless that player is still busy (that sound
-	/// is then skipped). The player is moved to the absolute X and Y distance between the sound and the
-	/// camera, multiplied by <see cref="percievedDistanceMultiplier"/>. That position is measured from
-	/// the world origin rather than the camera, and loses which side the sound was on, so the panning
-	/// and loudness heard don't reliably match where the sound happened.
+	/// is then skipped). The player is placed at the sound's level position multiplied by
+	/// <see cref="SoundManager.percievedDistanceMultiplier"/>. The SoundManager's listener follows the player
+	/// scaled the same way, so the sound pans and fades as heard from the player, and keeps doing so
+	/// as the player moves. The sound itself stays where it started; it does not follow a moving source.
 	/// </summary>
-	/// <param name="x">World X position of the sound.</param>
-	/// <param name="y">World Y position of the sound.</param>
+	/// <param name="x">World X position of the sound, in level coordinates.</param>
+	/// <param name="y">World Y position of the sound, in level coordinates.</param>
 	/// <example>Called by SoundPool2d.playAtLocation(x, y).</example>
 	public void playAtLocation(float x, float y)
 	{
 		if(!_audioStreamPlayers[_nextToPlay].Playing)
 		{
-			var cameraWorldPos = new Vector2(MessageManager.instance.GetCameraCurrentPosition().X, MessageManager.instance.GetCameraCurrentPosition().Y);
-			
-			var tmp = new Vector2(
-                x > cameraWorldPos.X ? x - cameraWorldPos.X : cameraWorldPos.X - x,
-                y > cameraWorldPos.Y ? y - cameraWorldPos.Y : cameraWorldPos.Y - y);
-            _audioStreamPlayers[_nextToPlay].GlobalPosition = tmp * percievedDistanceMultiplier;
-            _audioStreamPlayers[_nextToPlay].Play();
-
+			_audioStreamPlayers[_nextToPlay].GlobalPosition = new Vector2(x, y) * SoundManager.instance.percievedDistanceMultiplier;
+			_audioStreamPlayers[_nextToPlay].Play();
 		}
 		_nextToPlay++;
 		if(_nextToPlay == maxNumberOfConcurrentSounds)
 		{
 			_nextToPlay = 0;
 		}
+	}
+
+	/// <summary>Stops every copy of the sound and resets the queue to its first player.</summary>
+	/// <example>Called by SoundPool2d.StopAll() when a level is unloaded.</example>
+	public void StopAll()
+	{
+		foreach(var player in _audioStreamPlayers)
+		{
+			player.Stop();
+		}
+		_nextToPlay = 0;
 	}
 }

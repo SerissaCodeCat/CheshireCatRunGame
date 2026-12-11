@@ -29,6 +29,21 @@ public partial class SoundManager : Node2D
 	/// <summary>Music tracks, by name.</summary>
 	private Dictionary<string, AudioStreamPlayer> musicByName = new Dictionary<string, AudioStreamPlayer>();
 
+	/// <summary>
+	/// Scales every positional sound's distance from the player, making sounds seem further away
+	/// (quieter, and panned harder) than they are. Godot pans fully to one side at an offset of one
+	/// screen width (640), so at 5 anything more than ~128px to the side is close to fully panned.
+	/// Shared by all sounds because they share one listener; use each AudioStreamPlayer2D's
+	/// MaxDistance / Attenuation to make individual sounds carry further or less far.
+	/// </summary>
+	[Export]
+	public float percievedDistanceMultiplier = 5f;
+	/// <summary>
+	/// The listener every positional sound is heard from. Follows the player (scaled by
+	/// <see cref="percievedDistanceMultiplier"/>) each physics tick.
+	/// </summary>
+	private AudioListener2D soundListener;
+
 	/// <summary>Index of the Master audio bus.</summary>
 	int MasterBusIndex = AudioServer.GetBusIndex("Master");
 	/// <summary>Index of the SoundEffects audio bus.</summary>
@@ -51,8 +66,17 @@ public partial class SoundManager : Node2D
 	{
 		instance = this;
 
+		// The sound players below live in the root viewport's World2D, not the level's SubViewport,
+		// so they can't hear the level's listener. Instead this listener mirrors the player: it is
+		// moved to the player's position each physics tick, and AudioQueue2D places each sound at
+		// its level position. Both are scaled by percievedDistanceMultiplier, so the offset Godot
+		// pans with is (sound - player) * multiplier, as heard from the player.
+		soundListener = GetNode<AudioListener2D>("SoundListener");
+		soundListener.MakeCurrent();
+
 		//add sound effect pools here
 		SoundEffectPoolByName.Add("bulletImpact", GetNode<SoundPool2d>("bulletImpactSoundPool"));
+		SoundEffectPoolByName.Add("Siren", GetNode<SoundPool2d>("SirenSoundPool"));
 
 		//add quips sound pool here
 		//QuipsPoolByName.Add("exampleDialogueTitle", GetNode<SoundPool2d>("exampleCharacterEventPoolName"));
@@ -63,10 +87,46 @@ public partial class SoundManager : Node2D
 		musicByName.Add("testMusic", GetNode<AudioStreamPlayer>("AudioStreamPlayerTestMusic"));
 	}
 
+	/// <summary>
+	/// Godot physics callback. Moves the listener to the player's (scaled) position. Runs on the
+	/// physics tick because that is when Godot recalculates 2D audio panning. With no player
+	/// (mid level-load) the listener stays where it is.
+	/// </summary>
+	/// <example>
+	/// Called automatically by the Godot engine every physics tick.
+	/// It is not intended to be called directly from other scripts.
+	/// </example>
+	public override void _PhysicsProcess(double delta)
+	{
+		if(MessageManager.instance.TryGetPlayerPosition(out Vector2 playerPosition))
+		{
+			soundListener.GlobalPosition = playerPosition * percievedDistanceMultiplier;
+		}
+	}
+
+	/// <summary>
+	/// Stops every positional sound effect and quip, and returns the listener to the origin. Music
+	/// and dialogue are left playing. Sounds from the old level keep that level's coordinates, which
+	/// mean nothing in the next level, so this is called whenever a level is unloaded.
+	/// </summary>
+	/// <example>Called by SubViewportContainer.PerformLevelSwap() before the old level is freed.</example>
+	public void StopAllSoundEffects()
+	{
+		foreach(var pool in SoundEffectPoolByName.Values)
+		{
+			pool.StopAll();
+		}
+		foreach(var pool in QuipsPoolByName.Values)
+		{
+			pool.StopAll();
+		}
+		soundListener.GlobalPosition = Vector2.Zero;
+	}
+
 	/// <summary>Plays a random variation from the named sound effect pool at a world position. Prints a warning if the name is not registered.</summary>
 	/// <param name="name">The pool's registered name, e.g. "bulletImpact".</param>
-	/// <param name="x">World X position of the sound.</param>
-	/// <param name="y">World Y position of the sound.</param>
+	/// <param name="x">World X position of the sound, in level coordinates.</param>
+	/// <param name="y">World Y position of the sound, in level coordinates.</param>
 	/// <example>SoundManager.instance.playPossitionalAudio("bulletImpact", GlobalPosition.X, GlobalPosition.Y);</example>
 	public void playPossitionalAudio(string name, float x, float y)
 	{

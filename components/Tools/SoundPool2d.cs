@@ -55,4 +55,15 @@ public partial class SoundPool2d : Node2D
 		list[index].playAtLocation(x,y);
 		previousIndex = index;
 	}
+
+	/// <summary>Stops every variation in the pool and forgets which one played last.</summary>
+	/// <example>Called by SoundManager.StopAllSoundEffects() when a level is unloaded.</example>
+	public void StopAll()
+	{
+		foreach(var audioQueue in list)
+		{
+			audioQueue.StopAll();
+		}
+		previousIndex = -1;
+	}
 }

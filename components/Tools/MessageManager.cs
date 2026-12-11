@@ -290,6 +290,20 @@ public partial class MessageManager : Node2D
     {
         playerMessagerLink.SetSpawnPosition(incomingPosition);
     }
+    /// <summary>Gets the player's world position, if a live player is registered.</summary>
+    /// <param name="position">The player's world position, or Vector2.Zero if there is no player.</param>
+    /// <returns>True if a player is registered and has not been freed.</returns>
+    /// <example>Read by SoundManager._PhysicsProcess() to keep the sound listener on the player.</example>
+    public bool TryGetPlayerPosition(out Vector2 position)
+    {
+        if (playerMessagerLink != null && IsInstanceValid(playerMessagerLink))
+        {
+            position = playerMessagerLink.GlobalPosition;
+            return true;
+        }
+        position = Vector2.Zero;
+        return false;
+    }
     /// <summary>Sends the player back to their spawn point.</summary>
     /// <example>Called by UIControl when the player loses a life.</example>
     public void ResetPlayerToSpawnPosition()
@@ -374,7 +388,6 @@ public partial class MessageManager : Node2D
     }
     /// <summary>Gets the camera's position.</summary>
     /// <returns>The camera's world position.</returns>
-    /// <example>Read by AudioQueue2D to work out how far away a sound is.</example>
     public Vector2 GetCameraCurrentPosition()
     {
         return cameraLink.GlobalPosition;
