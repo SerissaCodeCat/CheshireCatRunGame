@@ -4,12 +4,16 @@ using Godot;
 /// group provides a string SaveId property, a Save() method returning a dictionary that includes
 /// "saveId", and a Load(dictionary) method returning bool. Saving writes one JSON line per node;
 /// loading hands each line back to the node with the matching SaveId. Currently the level
-/// (SubViewportContainer) and the player's health (UIControl) are saved. Nodes can also provide
+/// (SubViewportContainer), the player's health (UIControl) and the settings (SettingsMenu) are saved.
+/// The settings are also restored from the most recent save when the game launches. Nodes can also provide
 /// DescribeSave(dictionary), returning text for the save slot list, and ResetForNewGame(), without
-/// which they keep their current values when a new game starts.
+/// which they keep their current values when a new game starts. It also reads and writes settings
+/// files shared by every slot, such as the display settings, and provides ReadInt / ReadDouble /
+/// ReadBool for safely reading values back out of loaded data.
 /// </summary>
 public partial class Savemanager : Node
 {
+    // ---------- paths and lookup ----------
     /// <summary>
     /// Singleton instance of the save manager, assigned when the node is ready.
     /// </summary>
@@ -38,6 +42,7 @@ public partial class Savemanager : Node
         // Keep processing while the game is paused so saving/loading stays available.
         ProcessMode = ProcessModeEnum.Always;
     }
+    // ---------- save slots ----------
     /// <summary>
     /// Serialises every node in the savable group to a JSON file for the given slot, one line per
     /// node, replacing any previous save in that slot. Nodes without a Save() method are skipped.
@@ -147,6 +152,7 @@ public partial class Savemanager : Node
         }
         return string.Join("  ", descriptions);
     }
+    // ---------- reading saved values ----------
     /// <summary>
     /// Safely reads a whole number from a loaded save dictionary. JSON stores every number as a
     /// double, and a hand-edited or corrupt file can contain anything, so saveable nodes should
@@ -154,8 +160,8 @@ public partial class Savemanager : Node
     /// </summary>
     /// <param name="data">The dictionary passed to a node's Load() or DescribeSave() method.</param>
     /// <param name="key">The key to read.</param>
-    /// <param name="fallback">Returned when the key is missing or not a finite number.</param>
-    /// <returns>int; the stored value, or <paramref name="fallback"/>.</returns>
+    /// <param name="fallback">Returned when the key is missing, not a finite number, or too big to fit in an int.</param>
+    /// <returns>int; the stored value, rounded to the nearest whole number, or <paramref name="fallback"/>.</returns>
     /// <example>int health = Savemanager.ReadInt(data, "currentHealth", 3);</example>
     public static int ReadInt(Godot.Collections.Dictionary<string, Variant> data, string key, int fallback)
     {
@@ -163,13 +169,154 @@ public partial class Savemanager : Node
             && (value.VariantType == Variant.Type.Float || value.VariantType == Variant.Type.Int))
         {
             double number = value.AsDouble();
-            if (double.IsFinite(number))
+            if (double.IsFinite(number) && number >= int.MinValue && number <= int.MaxValue)
             {
                 return (int)System.Math.Round(number);
             }
         }
         return fallback;
     }
+    /// <summary>
+    /// Safely reads a number from a loaded save dictionary, like <see cref="ReadInt"/> but without rounding.
+    /// </summary>
+    /// <param name="data">The dictionary passed to a node's Load() or DescribeSave() method.</param>
+    /// <param name="key">The key to read.</param>
+    /// <param name="fallback">Returned when the key is missing or not a finite number.</param>
+    /// <returns>double; the stored value, or <paramref name="fallback"/>.</returns>
+    /// <example>double volume = Savemanager.ReadDouble(data, "masterVolume", 1.0);</example>
+    public static double ReadDouble(Godot.Collections.Dictionary<string, Variant> data, string key, double fallback)
+    {
+        if (data.TryGetValue(key, out Variant value)
+            && (value.VariantType == Variant.Type.Float || value.VariantType == Variant.Type.Int))
+        {
+            double number = value.AsDouble();
+            if (double.IsFinite(number))
+            {
+                return number;
+            }
+        }
+        return fallback;
+    }
+    /// <summary>Safely reads a true/false value from a loaded save dictionary, like <see cref="ReadInt"/>.</summary>
+    /// <param name="data">The dictionary passed to a node's Load() method, or read from a settings file.</param>
+    /// <param name="key">The key to read.</param>
+    /// <param name="fallback">Returned when the key is missing or not true or false.</param>
+    /// <returns>bool; the stored value, or <paramref name="fallback"/>.</returns>
+    /// <example>bool fullscreen = Savemanager.ReadBool(data, "fullscreen", true);</example>
+    public static bool ReadBool(Godot.Collections.Dictionary<string, Variant> data, string key, bool fallback)
+    {
+        if (data.TryGetValue(key, out Variant value) && value.VariantType == Variant.Type.Bool)
+        {
+            return value.AsBool();
+        }
+        return fallback;
+    }
+    // ---------- shared settings files ----------
+    /// <summary>
+    /// Writes a settings file that is shared by every save slot, such as the display settings, as
+    /// indented JSON so it is easy to read and edit by hand. Replaces the file if it exists.
+    /// </summary>
+    /// <param name="fileName">string; the file name inside the save folder, e.g. "display_settings.json".</param>
+    /// <param name="data">The settings to write.</param>
+    /// <returns>bool; true if the file was written.</returns>
+    /// <example>Called by SettingsMenu.hideAndDisableMenu() when a display setting changed: Savemanager.instance.WriteSettingsFile("display_settings.json", displaySettings);</example>
+    public bool WriteSettingsFile(string fileName, Godot.Collections.Dictionary<string, Variant> data)
+    {
+        string filePath = savePath + fileName;
+        using var file = FileAccess.Open(filePath, FileAccess.ModeFlags.Write);
+        if (file == null)
+        {
+            GD.PrintErr($"Cannot create settings file {filePath}, with the error {FileAccess.GetOpenError()}");
+            return false;
+        }
+        file.StoreString(Json.Stringify(data, "\t"));
+        return true;
+    }
+    /// <summary>Reads a settings file written by <see cref="WriteSettingsFile"/>.</summary>
+    /// <param name="fileName">string; the file name inside the save folder.</param>
+    /// <param name="data">The settings, or null if the file is missing or unreadable. Each value still needs checking, e.g. with <see cref="ReadBool"/>.</param>
+    /// <returns>bool; true if the file exists and holds a JSON object.</returns>
+    /// <example>Called by SettingsMenu at launch: if (Savemanager.instance.TryReadSettingsFile("display_settings.json", out var displaySettings)) { /* apply them */ }</example>
+    public bool TryReadSettingsFile(string fileName, out Godot.Collections.Dictionary<string, Variant> data)
+    {
+        data = null;
+        string filePath = savePath + fileName;
+        if (!FileAccess.FileExists(filePath))
+        {
+            return false;
+        }
+        var json = new Json();
+        if (json.Parse(FileAccess.GetFileAsString(filePath)) != Error.Ok)
+        {
+            GD.PrintErr($"Settings file {filePath}: JSON parse error on line {json.GetErrorLine()}: {json.GetErrorMessage()}");
+            return false;
+        }
+        if (json.Data.VariantType != Variant.Type.Dictionary)
+        {
+            GD.PrintErr($"Settings file {filePath}: expected a JSON object, got {json.Data.VariantType}.");
+            return false;
+        }
+        data = json.Data.AsGodotDictionary<string, Variant>();
+        return true;
+    }
+    // ---------- most recent save ----------
+    /// <summary>
+    /// Finds the slot that was saved to most recently, by looking for slotN folders in the save
+    /// folder that contain a save file and comparing their save files' modified times.
+    /// </summary>
+    /// <returns>int; the slot number, or -1 if there are no saves.</returns>
+    /// <example>Called by <see cref="TryReadFromMostRecentSave"/>.</example>
+    public int GetMostRecentSlot()
+    {
+        using var directory = DirAccess.Open(savePath);
+        if (directory == null)
+        {
+            return -1;
+        }
+        int mostRecentSlot = -1;
+        ulong mostRecentTime = 0;
+        foreach (string folderName in directory.GetDirectories())
+        {
+            if (!folderName.StartsWith("slot") || !int.TryParse(folderName.Substring(4), out int slot) || !SlotHasData(slot))
+            {
+                continue;
+            }
+            ulong modifiedTime = FileAccess.GetModifiedTime(GetFullSavePath(slot));
+            if (mostRecentSlot == -1 || modifiedTime > mostRecentTime)
+            {
+                mostRecentSlot = slot;
+                mostRecentTime = modifiedTime;
+            }
+        }
+        return mostRecentSlot;
+    }
+    /// <summary>
+    /// Reads one node's saved data from the most recently saved slot, without loading anything else
+    /// in it. Used to restore the settings when the game launches.
+    /// </summary>
+    /// <param name="saveId">string; the SaveId of the node whose data is wanted.</param>
+    /// <param name="data">The node's saved dictionary, ready to pass to its Load() method, or null if not found.</param>
+    /// <returns>bool; true if there is a save and it contains data for <paramref name="saveId"/>.</returns>
+    /// <example>Called by SettingsMenu._Ready(): if (Savemanager.instance.TryReadFromMostRecentSave(SaveId, out var data)) { Load(data); }</example>
+    public bool TryReadFromMostRecentSave(string saveId, out Godot.Collections.Dictionary<string, Variant> data)
+    {
+        data = null;
+        int slot = GetMostRecentSlot();
+        if (slot < 0)
+        {
+            return false;
+        }
+        foreach (var (_, id, nodeData) in ReadSaveFile(GetFullSavePath(slot)))
+        {
+            if (id == saveId)
+            {
+                data = nodeData;
+                return true;
+            }
+        }
+        return false;
+    }
+    // ---------- internal helpers ----------
     /// <summary>
     /// Builds the SaveId-to-node lookup from every node currently in the savable group.
     /// Nodes without a string 'SaveId' property are reported and skipped. A missing 'Load' method is

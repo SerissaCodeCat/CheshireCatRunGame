@@ -21,6 +21,8 @@ public partial class MessageManager : Node2D
         settingsMenu,
         /// <summary>The save / load screen is open, on top of the hidden pause menu.</summary>
         saveSlotMenu,
+        /// <summary>The controls page is open, opened from the (now hidden) settings menu.</summary>
+        controlsMenu,
         /// <summary>Intended for the main menu. Not used yet; there is no main menu.</summary>
         mainMenu,
     }
@@ -46,6 +48,8 @@ public partial class MessageManager : Node2D
     private PauseMenu pauseMenuLink = null;
     /// <summary>The save / load screen.</summary>
     private SaveSlotMenu saveSlotMenuLink = null;
+    /// <summary>The controls (key binding) page.</summary>
+    private ControlsMenu controlsMenuLink = null;
 
     /// <summary>Godot lifecycle callback. Stores the singleton and makes this node keep processing while the game is paused.</summary>
     /// <example>
@@ -99,11 +103,11 @@ public partial class MessageManager : Node2D
         }
     }
     /// <summary>Registers the current level's camera, replacing the previous one.</summary>
-    /// <param name="Camera">The camera to register.</param>
+    /// <param name="incomingCamera">The camera to register.</param>
     /// <example>Called in PixelPerfectCamera._Ready().</example>
-    public void AddCameraToMessager(PixelPerfectCamera Camera)
+    public void AddCameraToMessager(PixelPerfectCamera incomingCamera)
     {
-            cameraLink = Camera;
+        cameraLink = incomingCamera;
     }
     /// <summary>Registers the current level's player, replacing the previous one.</summary>
     /// <param name="player">The player to register.</param>
@@ -180,16 +184,24 @@ public partial class MessageManager : Node2D
             saveSlotMenuLink = incomingSaveSlotMenu;
         }
     }
+    /// <summary>Registers the controls page. Only the first one registered is kept.</summary>
+    /// <param name="incomingControlsMenu">The controls page.</param>
+    /// <example>Called in ControlsMenu._Ready().</example>
+    public void AddControlsMenuToMessageManager(ControlsMenu incomingControlsMenu)
+    {
+        if (controlsMenuLink == null)
+        {
+            controlsMenuLink = incomingControlsMenu;
+        }
+    }
 
-    ////////////////////////////////////////////////////////////////////////////
-    //////////////// MESSAGES TO MENU SYSTEM ///////////////////////////////////
-    ////////////////////////////////////////////////////////////////////////////
-
+    // ---------- menu navigation ----------
     /// <summary>
     /// Godot input callback. Pressing the Escape action (the Escape key, or Start on a controller) opens, backs
     /// out of, or closes the menus. Godot's ui_cancel action (which adds the controller's B button) does the
     /// same but never opens them, because B is also a gameplay button. While a control is being remapped,
-    /// the settings menu takes key presses first, so the Escape key doesn't reach here.
+    /// the controls page sees every input first and consumes it, so nothing reaches here: there Escape
+    /// and Start cancel the remapping, and B can be bound like any other button.
     /// </summary>
     /// <param name="event">The input event.</param>
     /// <example>
@@ -207,23 +219,23 @@ public partial class MessageManager : Node2D
 
     /// <summary>
     /// Steps through the menus: with no menu open it pauses the game and opens the pause menu; in the
-    /// pause menu it closes it and unpauses; in the settings menu it cancels a remapping, or goes back
-    /// to the pause menu; in the save / load screen it closes the confirmation popup, or goes back to
-    /// the pause menu.
+    /// pause menu it closes it and unpauses; in the settings menu it goes back to the pause menu; on
+    /// the controls page it cancels a remapping, or goes back to the settings menu; in the save / load
+    /// screen it closes the confirmation popup, or goes back to the pause menu.
     /// </summary>
     /// <example>Called by Escape, the controller's Start and B buttons, the pause menu's Resume button, and after a successful load or new game.</example>
     public void MenuNavigationOnEscapeOrBack()
     {
         if(currentMenuState == MenuState.closed)
+        {
+            if(pauseMenuLink != null)
             {
-                if(pauseMenuLink != null)
-                {
-                    GetTree().Paused = true;
-                    pauseMenuLink.Pause();
-                    currentMenuState = MenuState.pauseMenu;
-                    GD.Print("menu state set to PAUSE");
-                }
+                GetTree().Paused = true;
+                pauseMenuLink.Pause();
+                currentMenuState = MenuState.pauseMenu;
+                GD.Print("menu state set to PAUSE");
             }
+        }
         else if(currentMenuState == MenuState.pauseMenu)
         {
             if (pauseMenuLink != null)
@@ -238,16 +250,21 @@ public partial class MessageManager : Node2D
         {
             if(SettingsMenuLink != null)
             {
-                // The state is changed by ShowPauseMenu, because this may only cancel a control remapping.
+                // goBackToPauseMenu() changes the state, through ShowPauseMenu.
                 SettingsMenuLink.goBackToPauseMenu();
             }
+        }
+        else if(currentMenuState == MenuState.controlsMenu)
+        {
+            // The state is changed by ShowSettingsPage, because this may only cancel a remapping (normally the controls page handles that itself).
+            controlsMenuLink?.GoBack();
         }
         else if(currentMenuState == MenuState.saveSlotMenu)
         {
             // The state is changed by ShowPauseMenu, because this may only close the confirmation popup.
             saveSlotMenuLink?.GoBack();
         }
-    } 
+    }
     /// <summary>
     /// Unpauses the game two physics ticks from now. The button that closed the menu can still count as
     /// "just pressed" until then, so unpausing straight away would make B also crouch the player, or A
@@ -265,9 +282,7 @@ public partial class MessageManager : Node2D
         }
     }
     
-    ////////////////////////////////////////////////////////////////////////////
-    //////////////// MESSAGES TO PLAYER Node ///////////////////////////////////
-    ////////////////////////////////////////////////////////////////////////////
+    // ---------- messages to player node ----------
 
     /// <summary>Damages the player, knocking them away from where the damage came from. Ignored while the player is invulnerable.</summary>
     /// <param name="damageComingFrom">World position of the damage source.</param>
@@ -369,29 +384,23 @@ public partial class MessageManager : Node2D
     {
         playerMessagerLink.DecreaseStealthLayerCount();
     }
-    ////////////////////////////////////////////////////////////////////////////
-    ///////////////////// MESSAGES TO NPCs /////////////////////////////////////
-    ////////////////////////////////////////////////////////////////////////////
+    // ---------- messages to NPCs ----------
     /// <summary>Stuns the registered enemy with this instance ID.</summary>
-    /// <param name="ID">The enemy's instance ID. Throws if no enemy has this ID.</param>
+    /// <param name="enemyInstanceID">The enemy's instance ID. Throws if no enemy has this ID.</param>
     /// <example>Called by a bullet that hits a body whose name contains "Enemy".</example>
-    public void StunEnemyWithID(ulong ID)
+    public void StunEnemyWithID(ulong enemyInstanceID)
     {
-        enemies[ID].SwitchToStunState();
+        enemies[enemyInstanceID].SwitchToStunState();
     }
-    ///////////////////////////////////////////////////////////////////////////
-    //// MESSAGES TO INTERACTABLE ELEMENTS ////////////////////////////////////
-    ///////////////////////////////////////////////////////////////////////////
+    // ---------- messages to interactable elements ----------
     /// <summary>Presses the registered button with this instance ID.</summary>
-    /// <param name="ID">The button's instance ID. Throws if no button has this ID.</param>
+    /// <param name="buttonInstanceID">The button's instance ID. Throws if no button has this ID.</param>
     /// <example>Called by a bullet that hits a body whose name contains "Button".</example>
-    public void ActivateInteractableWithID(ulong ID)
+    public void ActivateInteractableWithID(ulong buttonInstanceID)
     {
-        interactables[ID].Activate();
+        interactables[buttonInstanceID].Activate();
     }
-    ////////////////////////////////////////////////////////////////////////////
-    /////////////////MESSAGES TO CAMERA ////////////////////////////////////////
-    ////////////////////////////////////////////////////////////////////////////
+    // ---------- messages to camera ----------
 
     /// <summary>Makes the camera follow the player, snapping straight to them. Prints a message if no player is registered.</summary>
     /// <example>Called by SubViewportContainer after each level loads.</example>
@@ -440,9 +449,7 @@ public partial class MessageManager : Node2D
         return cameraLink.GlobalPosition;
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    ///////////////// SHADER UPDATES //////////////////////////////////////////
-    ///////////////////////////////////////////////////////////////////////////
+    // ---------- shader updates ----------
     /// <summary>
     /// Passes the camera's sub-pixel remainder to the viewport shader. Nothing calls it yet; the
     /// camera calls SubViewportContainer.Instance directly.
@@ -452,16 +459,15 @@ public partial class MessageManager : Node2D
     {
         viewportLink.ViewportWholePixelOnlyMovement(incomingPosition);
     }
-    ///////////////////////////////////////////////////////////////////////////
-    ///////////////// MESSAGES TO Viewport ////////////////////////////////////
-    ///////////////////////////////////////////////////////////////////////////
+    // ---------- opening menus ----------
     /// <summary>Opens the settings menu.</summary>
-    /// <example>Called by the pause menu's Options button.</example>
-    public void ShowSettingsPage()
+    /// <param name="returningFromControls">True when coming back from the controls page, so the Controls button gets the focus.</param>
+    /// <example>Called by the pause menu's Options button, and by ControlsMenu.GoBack().</example>
+    public void ShowSettingsPage(bool returningFromControls = false)
     {
         if(SettingsMenuLink != null)
         {
-            SettingsMenuLink.showAndEnableMenu();
+            SettingsMenuLink.showAndEnableMenu(returningFromControls);
             currentMenuState = MenuState.settingsMenu;
             GD.Print("menu state set to SETTINGS");
         }
@@ -474,6 +480,17 @@ public partial class MessageManager : Node2D
             SettingsMenuLink.hideAndDisableMenu();
             currentMenuState = MenuState.pauseMenu;
             GD.Print("menu state set to PAUSE");
+        }
+    }
+    /// <summary>Opens the controls page. The settings menu hides itself first.</summary>
+    /// <example>Called by the settings menu's Controls button.</example>
+    public void ShowControlsMenu()
+    {
+        if(controlsMenuLink != null)
+        {
+            controlsMenuLink.ShowMenu();
+            currentMenuState = MenuState.controlsMenu;
+            GD.Print("menu state set to CONTROLS");
         }
     }
     /// <summary>Opens the save / load screen.</summary>
@@ -489,7 +506,7 @@ public partial class MessageManager : Node2D
         }
     }
     /// <summary>Shows the pause menu again.</summary>
-    /// <example>Called when going back from the settings menu or the save / load screen.</example>
+    /// <example>Called when going back from the settings menu or the save / load screen, and after a successful load or new game.</example>
     public void ShowPauseMenu()
     {
         if(pauseMenuLink != null)
@@ -499,6 +516,7 @@ public partial class MessageManager : Node2D
             GD.Print("menu state set to PAUSE");
         }
     }
+    // ---------- messages to viewport ----------
     /// <summary>
     /// Loads a level by resource path, for levels outside the level list such as level skips or secret
     /// levels. Nothing calls it yet, so it is untested. It calls <see cref="FlushLevelData"/> (see the
@@ -528,21 +546,14 @@ public partial class MessageManager : Node2D
     }
 
     /// <summary>Resizes the game view to a resolution using whole-number scaling. Nothing calls it yet; the settings menu's calls are commented out.</summary>
-    /// <param name="incomingX">Width in screen pixels.</param>
-    /// <param name="incomingY">Height in screen pixels.</param>
-    public void SetViewportResolution(int incomingX = 1920, int incomingY = 1080)
+    /// <param name="incomingWidth">Width in screen pixels.</param>
+    /// <param name="incomingHeight">Height in screen pixels.</param>
+    public void SetViewportResolution(int incomingWidth = 1920, int incomingHeight = 1080)
     {
-        viewportLink.SetResolution(incomingX, incomingY);
+        viewportLink.SetResolution(incomingWidth, incomingHeight);
     }
 
-    ////////////////////////////////////////////////////////////////////////////
-    //////////////// MESSAGES TO WHOLE SYSTEM //////////////////////////////////
-    ////////////////////////////////////////////////////////////////////////////
-
- 
-    ///////////////////////////////////////////////////////////////////////////
-    ///////// DEBUGGING AND CRASH HANDLERS ////////////////////////////////////
-    ///////////////////////////////////////////////////////////////////////////
+    // ---------- debugging and crash handlers ----------
     /// <summary>Placeholder crash handler. Nothing calls it; it throws a NotImplementedException.</summary>
     private Exception NotImplementedException()
     {

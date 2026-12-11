@@ -2,7 +2,6 @@
 
 [ext_resource type="Script" uid="uid://mggjtbvlb2hg" path="res://Scenes/GameViewerComponentsAndSettings/SettingsMenu.cs" id="1_2skj5"]
 [ext_resource type="Theme" uid="uid://c2m76mplwpoly" path="res://components/Themes/BaseCheshireCatTheme.tres" id="1_7ifq0"]
-[ext_resource type="PackedScene" uid="uid://cxqikj3m1gri5" path="res://Scenes/GameViewerComponentsAndSettings/inputMappingButton.tscn" id="2_4fxag"]
 
 [sub_resource type="Animation" id="Animation_2skj5"]
 length = 0.001
@@ -105,7 +104,7 @@ _data = {
 &"Transition": SubResource("Animation_4fxag")
 }
 
-[node name="SettingsMenu" type="Control" unique_id=246042119 node_paths=PackedStringArray("master", "music", "dialogue", "soundEffects", "quips", "resolution", "backButton", "fullScreenCheckButton", "borderlessCheckButton", "AnimationPlayer", "resetControlsButton", "ActionList")]
+[node name="SettingsMenu" type="Control" unique_id=246042119 node_paths=PackedStringArray("master", "music", "dialogue", "soundEffects", "quips", "resolution", "backButton", "fullScreenCheckButton", "borderlessCheckButton", "AnimationPlayer", "controlsButton")]
 process_mode = 3
 modulate = Color(1, 1, 1, 0)
 texture_filter = 1
@@ -126,9 +125,7 @@ backButton = NodePath("BackButton")
 fullScreenCheckButton = NodePath("FullScreenCheckButton")
 borderlessCheckButton = NodePath("BorderlessWindowCheckButton")
 AnimationPlayer = NodePath("AnimationPlayer")
-InputMappingButton = ExtResource("2_4fxag")
-resetControlsButton = NodePath("PanelContainer/MarginContainer/VBoxContainer/ResetButton")
-ActionList = NodePath("PanelContainer/MarginContainer/VBoxContainer/ScrollContainer/ActionList")
+controlsButton = NodePath("ControlsButton")
 
 [node name="ColorRect" type="ColorRect" parent="." unique_id=1886906304]
 layout_mode = 0
@@ -276,7 +273,7 @@ offset_top = 197.0
 offset_right = 210.0
 offset_bottom = 217.0
 focus_neighbor_top = NodePath("../QuipsVolumeSlider")
-focus_neighbor_right = NodePath("../PanelContainer/MarginContainer/VBoxContainer/ScrollContainer/ActionList")
+focus_neighbor_right = NodePath("../ControlsButton")
 focus_neighbor_bottom = NodePath("../FullScreenCheckButton")
 focus_next = NodePath("../FullScreenCheckButton")
 focus_previous = NodePath("../QuipsVolumeSlider")
@@ -308,7 +305,7 @@ offset_top = 233.0
 offset_right = 51.0
 offset_bottom = 263.0
 focus_neighbor_top = NodePath("../ResolutionOptionButton")
-focus_neighbor_right = NodePath("../PanelContainer/MarginContainer/VBoxContainer/ScrollContainer/ActionList")
+focus_neighbor_right = NodePath("../ControlsButton")
 focus_neighbor_bottom = NodePath("../BorderlessWindowCheckButton")
 focus_next = NodePath("../BorderlessWindowCheckButton")
 focus_previous = NodePath("../ResolutionOptionButton")
@@ -332,7 +329,7 @@ offset_top = 271.0
 offset_right = 51.0
 offset_bottom = 301.0
 focus_neighbor_top = NodePath("../FullScreenCheckButton")
-focus_neighbor_right = NodePath("../PanelContainer/MarginContainer/VBoxContainer/ScrollContainer/ActionList")
+focus_neighbor_right = NodePath("../ControlsButton")
 focus_neighbor_bottom = NodePath("../BackButton")
 focus_next = NodePath("../BackButton")
 focus_previous = NodePath("../FullScreenCheckButton")
@@ -349,34 +346,22 @@ offset_right = 60.0
 offset_bottom = 351.0
 theme = ExtResource("1_7ifq0")
 text = "BACK"
+focus_neighbor_top = NodePath("../BorderlessWindowCheckButton")
+focus_neighbor_right = NodePath("../ControlsButton")
+focus_neighbor_bottom = NodePath(".")
+focus_next = NodePath("../ControlsButton")
 
-[node name="PanelContainer" type="PanelContainer" parent="." unique_id=1341380109]
+[node name="ControlsButton" type="Button" parent="." unique_id=1742093318]
 layout_mode = 0
-offset_left = 223.0
-offset_top = 186.0
-offset_right = 582.0
-offset_bottom = 352.0
+offset_left = 110.0
+offset_top = 321.0
+offset_right = 230.0
+offset_bottom = 351.0
+focus_neighbor_left = NodePath("../BackButton")
+focus_neighbor_top = NodePath("../BorderlessWindowCheckButton")
+focus_neighbor_right = NodePath(".")
+focus_neighbor_bottom = NodePath(".")
+focus_previous = NodePath("../BackButton")
 theme = ExtResource("1_7ifq0")
+text = "CONTROLS"
 
-[node name="MarginContainer" type="MarginContainer" parent="PanelContainer" unique_id=987840541]
-layout_mode = 2
-theme = ExtResource("1_7ifq0")
-
-[node name="VBoxContainer" type="VBoxContainer" parent="PanelContainer/MarginContainer" unique_id=1337690223]
-layout_mode = 2
-theme = ExtResource("1_7ifq0")
-
-[node name="ScrollContainer" type="ScrollContainer" parent="PanelContainer/MarginContainer/VBoxContainer" unique_id=50351018]
-layout_mode = 2
-size_flags_vertical = 3
-theme = ExtResource("1_7ifq0")
-follow_focus = true
-
-[node name="ActionList" type="VBoxContainer" parent="PanelContainer/MarginContainer/VBoxContainer/ScrollContainer" unique_id=2043280087]
-layout_mode = 2
-size_flags_horizontal = 3
-theme = ExtResource("1_7ifq0")
-
-[node name="ResetButton" type="Button" parent="PanelContainer/MarginContainer/VBoxContainer" unique_id=488480025]
-layout_mode = 2
-text = "Reset To Default"

@@ -2,6 +2,12 @@
 
 [ext_resource type="Theme" uid="uid://c2m76mplwpoly" path="res://components/Themes/BaseCheshireCatTheme.tres" id="1_upufb"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_column"]
+bg_color = Color(0.1, 0.02, 0.16, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_column_hover"]
+bg_color = Color(0.16, 0.03, 0.25, 1)
+
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_focus"]
 draw_center = false
 border_width_left = 2
@@ -10,41 +16,37 @@ border_width_right = 2
 border_width_bottom = 2
 border_color = Color(0.79607844, 0.4392157, 0.9843137, 1)
 
-[node name="InputButton" type="Button" unique_id=260815070]
+[node name="InputMappingRow" type="HBoxContainer" unique_id=260815070]
 custom_minimum_size = Vector2(0, 18)
 anchors_preset = 10
 anchor_right = 1.0
 grow_horizontal = 2
 theme = ExtResource("1_upufb")
-theme_override_styles/focus = SubResource("StyleBoxFlat_focus")
 
-[node name="MarginContainer" type="MarginContainer" parent="." unique_id=745834201]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme = ExtResource("1_upufb")
-theme_override_constants/margin_top = 0
-theme_override_constants/margin_bottom = 0
-
-[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer" unique_id=1122527162]
-layout_mode = 2
-
-[node name="LabelAction" type="Label" parent="MarginContainer/HBoxContainer" unique_id=1522500582]
+[node name="LabelAction" type="Label" parent="." unique_id=1522500582]
+custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
 mouse_filter = 1
 text = "Action Name"
 vertical_alignment = 1
 
-[node name="Spacer" type="Control" parent="MarginContainer/HBoxContainer" unique_id=422697057]
+[node name="KeyboardButton" type="Button" parent="." unique_id=331333455]
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 size_flags_horizontal = 3
-mouse_filter = 1
+theme = ExtResource("1_upufb")
+theme_override_styles/normal = SubResource("StyleBoxFlat_column")
+theme_override_styles/hover = SubResource("StyleBoxFlat_column_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_column_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_focus")
+text = "Key"
+clip_text = true
 
-[node name="LabelInput" type="Label" parent="MarginContainer/HBoxContainer" unique_id=331333455]
+[node name="ControllerButton" type="Button" parent="." unique_id=745834201]
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-mouse_filter = 1
-text = "Input Key"
-vertical_alignment = 1
+size_flags_horizontal = 3
+theme = ExtResource("1_upufb")
+theme_override_styles/focus = SubResource("StyleBoxFlat_focus")
+text = "Button"
+clip_text = true
