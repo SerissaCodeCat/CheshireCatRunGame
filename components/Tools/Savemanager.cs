@@ -4,7 +4,8 @@ using Godot;
 /// group provides a string SaveId property, a Save() method returning a dictionary that includes
 /// "saveId", and a Load(dictionary) method returning bool. Saving writes one JSON line per node;
 /// loading hands each line back to the node with the matching SaveId. Currently the level
-/// (SubViewportContainer) and the player's health (UIControl) are saved.
+/// (SubViewportContainer) and the player's health (UIControl) are saved. Nodes can also provide
+/// DescribeSave(dictionary), returning text for the save slot list, and ResetForNewGame().
 /// </summary>
 public partial class Savemanager : Node
 {
@@ -39,8 +40,9 @@ public partial class Savemanager : Node
     /// https://docs.godotengine.org/en/4.4/tutorials/io/saving_games.html
     /// </summary>
     /// <param name="slot">int; which save slot directory the save file is written into.</param>
-    /// <example>Called by the pause menu's Save button: Savemanager.instance.SaveGame();</example>
-    public void SaveGame(int slot = 1)
+    /// <returns>bool; true if the save file was written, false if it could not be created.</returns>
+    /// <example>Called by the save / load screen: Savemanager.instance.SaveGame(2);</example>
+    public bool SaveGame(int slot = 1)
     {
         string saveDirectory = GetSaveDirectory(slot);
         string saveFilePath = GetFullSavePath(slot);
@@ -49,13 +51,13 @@ public partial class Savemanager : Node
         if (saveDirectoryError != Error.Ok)
         {
             GD.PrintErr($"unable to locate or create save Dirrectory {saveDirectory}");
-            return;
+            return false;
         }
         using var saveFile = FileAccess.Open(saveFilePath, FileAccess.ModeFlags.Write);
         if (saveFile == null)
         {
             GD.PrintErr($"Cannot find or create save file {saveFilePath}, with the error {FileAccess.GetOpenError()}");
-            return;
+            return false;
         }
         // Every node that asked to be persisted through a save.
         Godot.Collections.Array<Node> saveNodes = GetTree().GetNodesInGroup(savableNodeGroup);
@@ -72,13 +74,14 @@ public partial class Savemanager : Node
             saveFile.StoreLine(Json.Stringify(nodeData));
         }
         GD.Print(OS.GetDataDir());
+        return true;
     }
     /// <summary>
     /// Loads the save file for the given slot and hands each saved line back to its matching scene node.
     /// </summary>
     /// <param name="slot">int; which save slot directory the save file is read from.</param>
-    /// <returns>bool; true if a save file was found and applied, false if there was nothing to load.</returns>
-    /// <example>Called by the pause menu's Load button: if (Savemanager.instance.LoadGame()) { /* close the menu */ }</example>
+    /// <returns>bool; true if a save file was found and applied, false if there was nothing usable to load.</returns>
+    /// <example>Called by the save / load screen: if (Savemanager.instance.LoadGame(2)) { /* close the menu */ }</example>
     public bool LoadGame(int slot = 1)
     {
         string saveFilePath = GetFullSavePath(slot);
@@ -88,8 +91,56 @@ public partial class Savemanager : Node
             return false;
         }
         MapSavableNodesById();
-        ApplySaveFile(saveFilePath);
-        return true;
+        return ApplySaveFile(saveFilePath);
+    }
+    /// <summary>
+    /// Starts a new game by calling ResetForNewGame() on every node in the savable group that has it.
+    /// No save file is written or changed.
+    /// </summary>
+    /// <example>Called by the save / load screen when the player starts a new game from an empty slot.</example>
+    public void StartNewGame()
+    {
+        foreach (Node node in GetTree().GetNodesInGroup(savableNodeGroup))
+        {
+            if (node.HasMethod("ResetForNewGame"))
+            {
+                node.Call("ResetForNewGame");
+            }
+        }
+    }
+    /// <summary>Checks whether a slot has a save file.</summary>
+    /// <param name="slot">int; the save slot number.</param>
+    /// <returns>bool; true if the slot has a save file, even one that can't be read.</returns>
+    public bool SlotHasData(int slot)
+    {
+        return FileAccess.FileExists(GetFullSavePath(slot));
+    }
+    /// <summary>Gets when a slot was last saved, in the player's local time. Only meaningful if <see cref="SlotHasData"/>.</summary>
+    /// <param name="slot">int; the save slot number.</param>
+    /// <returns>DateTime; the save file's last modified time.</returns>
+    public System.DateTime GetSlotSaveTime(int slot)
+    {
+        long unixTime = (long)FileAccess.GetModifiedTime(GetFullSavePath(slot));
+        return System.DateTimeOffset.FromUnixTimeSeconds(unixTime).LocalDateTime;
+    }
+    /// <summary>
+    /// Describes what is saved in a slot without loading it, by asking each node with a DescribeSave()
+    /// method to describe its own saved data.
+    /// </summary>
+    /// <param name="slot">int; the save slot number.</param>
+    /// <returns>string; text such as "Level 2  Health 2/3  Lives 3", or "" if nothing in the file could be read.</returns>
+    public string DescribeSlot(int slot)
+    {
+        MapSavableNodesById();
+        System.Collections.Generic.List<string> descriptions = [];
+        foreach (var (_, id, nodeData) in ReadSaveFile(GetFullSavePath(slot)))
+        {
+            if (SavedNodes.TryGetValue(id, out Node node) && node.HasMethod("DescribeSave"))
+            {
+                descriptions.Add(node.Call("DescribeSave", nodeData).AsString());
+            }
+        }
+        return string.Join("  ", descriptions);
     }
     /// <summary>
     /// Safely reads a whole number from a loaded save dictionary. JSON stores every number as a
@@ -144,13 +195,47 @@ public partial class Savemanager : Node
         }
     }
     /// <summary>
-    /// Reads a save file line by line and passes each JSON object to the node with the matching SaveId.
+    /// Passes each saved line in a file to the node with the matching SaveId.
     /// </summary>
     /// <param name="saveFilePath">string; the full user:// path of the save file to read.</param>
-    private void ApplySaveFile(string saveFilePath)
+    /// <returns>bool; true if at least one node accepted its data.</returns>
+    private bool ApplySaveFile(string saveFilePath)
     {
-        // The file's existence is checked in LoadGame, so Open is expected to succeed here.
+        bool anyApplied = false;
+        foreach (var (lineNumber, id, nodeData) in ReadSaveFile(saveFilePath))
+        {
+            // Remove the matched node so each saved line is only applied once.
+            if (!SavedNodes.Remove(id, out Node target))
+            {
+                GD.PushWarning($"Save line {lineNumber}: no node with SaveId '{id}' in the current scene.");
+                continue;
+            }
+            // The node returns false when it refuses the supplied data.
+            if (target.Call("Load", nodeData).AsBool())
+            {
+                anyApplied = true;
+            }
+            else
+            {
+                GD.PrintErr($"Save line {lineNumber}: node '{id}' rejected its data.");
+            }
+        }
+        return anyApplied;
+    }
+    /// <summary>
+    /// Reads a save file line by line. Lines that aren't a JSON object with a string SaveId are reported and skipped.
+    /// </summary>
+    /// <param name="saveFilePath">string; the full user:// path of the save file to read.</param>
+    /// <returns>The line number, SaveId and data of every usable line. Empty if the file can't be opened.</returns>
+    private System.Collections.Generic.List<(int lineNumber, string id, Godot.Collections.Dictionary<string, Variant> nodeData)> ReadSaveFile(string saveFilePath)
+    {
+        System.Collections.Generic.List<(int, string, Godot.Collections.Dictionary<string, Variant>)> lines = [];
         using var saveFile = FileAccess.Open(saveFilePath, FileAccess.ModeFlags.Read);
+        if (saveFile == null)
+        {
+            GD.PrintErr($"Cannot open save file {saveFilePath}, with the error {FileAccess.GetOpenError()}");
+            return lines;
+        }
         int lineNumber = 0;
         while (saveFile.GetPosition() < saveFile.GetLength())
         {
@@ -179,19 +264,9 @@ public partial class Savemanager : Node
                 GD.PrintErr($"Save line {lineNumber}: missing or invalid '{SaveIdKey}'.");
                 continue;
             }
-            string id = idVariant.AsString();
-            // Remove the matched node so each saved line is only applied once.
-            if (!SavedNodes.Remove(id, out Node target))
-            {
-                GD.PushWarning($"Save line {lineNumber}: no node with SaveId '{id}' in the current scene.");
-                continue;
-            }
-            // The node returns false when it refuses the supplied data.
-            if (!target.Call("Load", nodeData).AsBool())
-            {
-                GD.PrintErr($"Save line {lineNumber}: node '{id}' rejected its data.");
-            }
+            lines.Add((lineNumber, idVariant.AsString(), nodeData));
         }
+        return lines;
     }
     /// <summary>
     /// Intended to delete the save file for the given slot. Not implemented yet: it does nothing.

@@ -16,6 +16,7 @@ public partial class MessageManager : Node2D
         closed,
         pauseMenu,
         settingsMenu,
+        saveSlotMenu,
         mainMenu,
     }
     /// <summary>The menu currently open.</summary>
@@ -38,6 +39,8 @@ public partial class MessageManager : Node2D
     private SettingsMenu SettingsMenuLink = null;
     /// <summary>The pause menu.</summary>
     private PauseMenu pauseMenuLink = null;
+    /// <summary>The save / load screen.</summary>
+    private SaveSlotMenu saveSlotMenuLink = null;
 
     /// <summary>Godot lifecycle callback. Stores the singleton and makes this node keep processing while the game is paused.</summary>
     /// <example>
@@ -162,6 +165,16 @@ public partial class MessageManager : Node2D
             SettingsMenuLink = incomingSettingsMenu;
         }
     }
+    /// <summary>Registers the save / load screen. Only the first one registered is kept.</summary>
+    /// <param name="incomingSaveSlotMenu">The save / load screen.</param>
+    /// <example>Called in SaveSlotMenu._Ready().</example>
+    public void AddSaveSlotMenuToMessageManager(SaveSlotMenu incomingSaveSlotMenu)
+    {
+        if (saveSlotMenuLink == null)
+        {
+            saveSlotMenuLink = incomingSaveSlotMenu;
+        }
+    }
 
     ////////////////////////////////////////////////////////////////////////////
     //////////////// MESSAGES TO MENU SYSTEM ///////////////////////////////////
@@ -183,9 +196,10 @@ public partial class MessageManager : Node2D
 
     /// <summary>
     /// Steps through the menus: with no menu open it pauses the game and opens the pause menu; in the
-    /// pause menu it closes it and unpauses; in the settings menu it goes back to the pause menu.
+    /// pause menu it closes it and unpauses; in the settings menu it goes back to the pause menu;
+    /// in the save / load screen it closes the confirmation popup, or goes back to the pause menu.
     /// </summary>
-    /// <example>Called by Escape, the pause menu's Resume button, and after a successful load.</example>
+    /// <example>Called by Escape, the pause menu's Resume button, and after a successful load or new game.</example>
     public void MenuNavigationOnEscapeOrBack()
     {
         if(currentMenuState == MenuState.closed)
@@ -216,6 +230,11 @@ public partial class MessageManager : Node2D
                 currentMenuState = MenuState.pauseMenu;
                 GD.Print("menu state set to PAUSE");
             }
+        }
+        else if(currentMenuState == MenuState.saveSlotMenu)
+        {
+            // The state is changed by ShowPauseMenu, because this may only close the confirmation popup.
+            saveSlotMenuLink?.GoBack();
         }
     } 
     
@@ -248,11 +267,12 @@ public partial class MessageManager : Node2D
         UIControlLink.DecreaseCurrentHealthBy(damage);
     }
     /// <summary>Gets the player's remaining slingshot cooldown.</summary>
-    /// <returns>From 0.0 (ready to fire) to 1.0 (just fired).</returns>
+    /// <returns>From 0.0 (ready to fire) to 1.0 (just fired). 0.0 if no player has registered yet.</returns>
     /// <example>Read by UIControl._Ready() to draw the energy bar.</example>
     public double GetbulletTimePercentageOfPlayer()
     {
-        return playerMessagerLink.GetbulletTimePercentageDecimal();
+        // The HUD is ready before the first level loads, so there may be no player yet.
+        return playerMessagerLink?.GetbulletTimePercentageDecimal() ?? 0.0d;
     }
     /// <summary>Reduces the player's health in the HUD, which handles losing a life.</summary>
     /// <param name="incomingDamage">Amount of damage. Defaults to 1.</param>
@@ -429,8 +449,20 @@ public partial class MessageManager : Node2D
             GD.Print("menu state set to PAUSE");
         }
     }
+    /// <summary>Opens the save / load screen.</summary>
+    /// <param name="mode">Whether clicking a slot saves to it or loads it.</param>
+    /// <example>Called by the pause menu's Save and Load buttons.</example>
+    public void ShowSaveSlotMenu(SaveSlotMenu.Mode mode)
+    {
+        if(saveSlotMenuLink != null)
+        {
+            saveSlotMenuLink.ShowMenu(mode);
+            currentMenuState = MenuState.saveSlotMenu;
+            GD.Print("menu state set to SAVE SLOTS");
+        }
+    }
     /// <summary>Shows the pause menu again.</summary>
-    /// <example>Called when going back from the settings menu.</example>
+    /// <example>Called when going back from the settings menu or the save / load screen.</example>
     public void ShowPauseMenu()
     {
         if(pauseMenuLink != null)

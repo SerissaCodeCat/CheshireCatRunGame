@@ -9,6 +9,7 @@
 [ext_resource type="Texture2D" uid="uid://so7wwqyce3ef" path="res://Images/Static/UIComponents/EnergyBarFill.png" id="7_y6xwa"]
 [ext_resource type="PackedScene" uid="uid://31wy7m0y7ews" path="res://Scenes/GameViewerComponentsAndSettings/settings_menu.tscn" id="8_qtlik"]
 [ext_resource type="PackedScene" uid="uid://bpylpk2tc85yo" path="res://Scenes/GameViewerComponentsAndSettings/pause_menu.tscn" id="8_wl6jr"]
+[ext_resource type="PackedScene" uid="uid://c4x8slotm3nu1" path="res://Scenes/GameViewerComponentsAndSettings/save_slot_menu.tscn" id="9_slots"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_pbw6q"]
 shader = ExtResource("1_wl6jr")
@@ -152,6 +153,11 @@ texture = ExtResource("7_y6xwa")
 expand_mode = 2
 
 [node name="SettingsMenu" parent="." unique_id=246042119 instance=ExtResource("8_qtlik")]
+z_index = 2
+layout_mode = 1
+
+[node name="SaveSlotMenu" parent="." unique_id=1085899032 instance=ExtResource("9_slots")]
+visible = false
 z_index = 2
 layout_mode = 1
 

@@ -193,6 +193,22 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
         LoadLevel();
         return true;
     }
+    /// <summary>Describes this node's saved data for the save slot list, counting levels from 1.</summary>
+    /// <param name="data">A dictionary previously produced by <see cref="Save"/>.</param>
+    /// <returns>Text such as "Level 2", or "Level ?" if the saved level is missing or invalid.</returns>
+    /// <example>Called by Savemanager.DescribeSlot() when the save / load screen opens.</example>
+    public string DescribeSave(Godot.Collections.Dictionary<string, Variant> data)
+    {
+        int savedIndex = Savemanager.ReadInt(data, LevelIndexKey, -1);
+        return savedIndex >= 0 && savedIndex < LevelPaths.Count ? $"Level {savedIndex + 1}" : "Level ?";
+    }
+    /// <summary>Goes back to the first level in <see cref="LevelPaths"/>.</summary>
+    /// <example>Called by Savemanager.StartNewGame() on every node in the persistThroughSave group.</example>
+    public void ResetForNewGame()
+    {
+        SetNextLevelPathByIndex(0);
+        LoadLevel();
+    }
     /// <summary>
     /// Loads the next level in <see cref="LevelPaths"/>, going back to the first level after the last one.
     /// </summary>

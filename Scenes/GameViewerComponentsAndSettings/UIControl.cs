@@ -20,17 +20,21 @@ public partial class UIControl : Control
     private const float EnergyBarMaxLength = 130.0f;
     /// <summary>Working size for the energy bar fill, recalculated by <see cref="SetEnergyPercentageTo"/>.</summary>
     private Vector2 tmp = new Vector2(EnergyBarHeight, EnergyBarMaxLength);
+    /// <summary>Health and max health at the start of a new game.</summary>
+    private const int StartingHealth = 3;
+    /// <summary>Lives at the start of a new game.</summary>
+    private const int StartingLifeCount = 3;
     /// <summary>The player's current health.</summary>
-    private int currentHealth = 3;
+    private int currentHealth = StartingHealth;
     /// <summary>The player's maximum health. Healing can't go above it, and a lost life refills health to it.</summary>
-    private int currentMaxHealth = 3;
+    private int currentMaxHealth = StartingHealth;
     /// <summary>Lives remaining. Losing all health with lives at 0 or more respawns the player; below 0 is game over.</summary>
-    private int currentLifeCount = 3;
+    private int currentLifeCount = StartingLifeCount;
     /// <summary>
     /// Health the player had when they entered the current level. This, not the live health, is
     /// what gets saved, so a save always restores the player to the start of the level they saved on.
     /// </summary>
-    private int healthOnLevelEntry = 3;
+    private int healthOnLevelEntry = StartingHealth;
     /// <summary>
     /// Godot lifecycle callback. Registers with <see cref="MessageManager"/>, caches the health pips
     /// and energy bar, and draws their starting values.
@@ -91,6 +95,26 @@ public partial class UIControl : Control
         currentLifeCount = Mathf.Max(0, Savemanager.ReadInt(data, "currentLifeCount", currentLifeCount));
         SetHealthTo(currentHealth);
         return true;
+    }
+    /// <summary>Describes this node's saved data for the save slot list.</summary>
+    /// <param name="data">A dictionary previously produced by <see cref="Save"/>.</param>
+    /// <returns>Text such as "Health 2/3  Lives 3".</returns>
+    /// <example>Called by Savemanager.DescribeSlot() when the save / load screen opens.</example>
+    public string DescribeSave(Godot.Collections.Dictionary<string, Variant> data)
+    {
+        int health = Savemanager.ReadInt(data, "currentHealth", 0);
+        int maxHealth = Savemanager.ReadInt(data, "currentMaxHealth", 0);
+        int lives = Savemanager.ReadInt(data, "currentLifeCount", 0);
+        return $"Health {health}/{maxHealth}  Lives {lives}";
+    }
+    /// <summary>Puts health, max health and lives back to their starting values and refreshes the health pips.</summary>
+    /// <example>Called by Savemanager.StartNewGame() on every node in the persistThroughSave group.</example>
+    public void ResetForNewGame()
+    {
+        currentMaxHealth = StartingHealth;
+        currentHealth = StartingHealth;
+        currentLifeCount = StartingLifeCount;
+        SetHealthTo(currentHealth);
     }
     /// <summary>
     /// Records the player's current health as their health on entering the level. Only updates the

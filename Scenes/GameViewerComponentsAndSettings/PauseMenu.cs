@@ -11,10 +11,10 @@ public partial class PauseMenu : Control
 	/// <summary>Closes the menu and unpauses. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button ResumeButton;
-	/// <summary>Saves the game. Assigned in the inspector.</summary>
+	/// <summary>Opens the save slot screen for saving. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button SaveButton;
-	/// <summary>Loads the saved game and closes the menu. Assigned in the inspector.</summary>
+	/// <summary>Opens the save slot screen for loading. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button LoadButton;
 	/// <summary>Opens the settings menu. Assigned in the inspector.</summary>
@@ -93,19 +93,17 @@ public partial class PauseMenu : Control
 		EnableButtons();
 		this.Visible = true;
 	}
-	/// <summary>Save button handler. Saves the game to slot 1.</summary>
+	/// <summary>Save button handler. Hides this menu and opens the save slot screen for saving.</summary>
 	public void SaveButtonPressed()
 	{
-		Savemanager.instance.SaveGame();
+		HidePauseMenu();
+		MessageManager.instance.ShowSaveSlotMenu(SaveSlotMenu.Mode.save);
 	}
-	/// <summary>Load button handler. Loads slot 1 and, if a save was found, closes the menu and unpauses.</summary>
+	/// <summary>Load button handler. Hides this menu and opens the save slot screen for loading.</summary>
 	private void LoadButtonPressed()
     {
-		// Loading swaps the level, so close the pause menu and unpause, the same as pressing Resume.
-		if (Savemanager.instance.LoadGame())
-		{
-			MessageManager.instance.MenuNavigationOnEscapeOrBack();
-		}
+		HidePauseMenu();
+		MessageManager.instance.ShowSaveSlotMenu(SaveSlotMenu.Mode.load);
 	}
 	/// <summary>Options button handler. Hides this menu and opens the settings menu.</summary>
 	public void OptionsButtonPressed()

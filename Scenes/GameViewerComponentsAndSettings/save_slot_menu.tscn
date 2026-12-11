@@ -1,0 +1,236 @@
+[gd_scene format=3 uid="uid://c4x8slotm3nu1"]
+
+[ext_resource type="Script" uid="uid://b1ashbvhofx1o" path="res://Scenes/GameViewerComponentsAndSettings/SaveSlotMenu.cs" id="1_slots"]
+[ext_resource type="Theme" uid="uid://c2m76mplwpoly" path="res://components/Themes/BaseCheshireCatTheme.tres" id="2_theme"]
+
+[sub_resource type="Animation" id="Animation_transition"]
+length = 0.25
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath(".:modulate")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 0.25),
+"transitions": PackedFloat32Array(1, 1),
+"update": 0,
+"values": [Color(1, 1, 1, 0), Color(1, 1, 1, 1)]
+}
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_slots"]
+_data = {
+&"Transition": SubResource("Animation_transition")
+}
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+bg_color = Color(0.1, 0.02, 0.16, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.3, 0.06, 0.42, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hover"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+bg_color = Color(0.16, 0.03, 0.25, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.6156863, 0.12156863, 0.84313726, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_focus"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.79607844, 0.4392157, 0.9843137, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_popup"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 14.0
+bg_color = Color(0.060566284, 0.001468397, 0.10062028, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.6156863, 0.12156863, 0.84313726, 1)
+
+[node name="SaveSlotMenu" type="Control" unique_id=1663130503 node_paths=PackedStringArray("titleLabel", "slotList", "statusLabel", "backButton", "confirmPopup", "confirmLabel", "yesButton", "noButton", "animationPlayer")]
+process_mode = 3
+texture_filter = 1
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_slots")
+titleLabel = NodePath("MarginContainer/VBoxContainer/TitleLabel")
+slotList = NodePath("MarginContainer/VBoxContainer/SlotList")
+statusLabel = NodePath("MarginContainer/VBoxContainer/BottomRow/StatusLabel")
+backButton = NodePath("MarginContainer/VBoxContainer/BottomRow/BackButton")
+confirmPopup = NodePath("ConfirmPopup")
+confirmLabel = NodePath("ConfirmPopup/CenterContainer/PanelContainer/VBoxContainer/ConfirmLabel")
+yesButton = NodePath("ConfirmPopup/CenterContainer/PanelContainer/VBoxContainer/HBoxContainer/YesButton")
+noButton = NodePath("ConfirmPopup/CenterContainer/PanelContainer/VBoxContainer/HBoxContainer/NoButton")
+animationPlayer = NodePath("AnimationPlayer")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=211427518]
+libraries/ = SubResource("AnimationLibrary_slots")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=410679243]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.060566284, 0.001468397, 0.10062028, 1)
+
+[node name="MarginContainer" type="MarginContainer" parent="." unique_id=1574646103]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer" unique_id=1333912971]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="MarginContainer/VBoxContainer" unique_id=1176943393]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "Save Game"
+horizontal_alignment = 1
+
+[node name="SlotList" type="VBoxContainer" parent="MarginContainer/VBoxContainer" unique_id=654411179]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
+
+[node name="Slot1" type="Button" parent="MarginContainer/VBoxContainer/SlotList" unique_id=258857211]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/line_spacing = 6
+theme_override_styles/normal = SubResource("StyleBoxFlat_slot")
+theme_override_styles/hover = SubResource("StyleBoxFlat_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_focus")
+text = "Slot 1
+Empty"
+alignment = 0
+
+[node name="Slot2" type="Button" parent="MarginContainer/VBoxContainer/SlotList" unique_id=1486864865]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/line_spacing = 6
+theme_override_styles/normal = SubResource("StyleBoxFlat_slot")
+theme_override_styles/hover = SubResource("StyleBoxFlat_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_focus")
+text = "Slot 2
+Empty"
+alignment = 0
+
+[node name="Slot3" type="Button" parent="MarginContainer/VBoxContainer/SlotList" unique_id=688260867]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/line_spacing = 6
+theme_override_styles/normal = SubResource("StyleBoxFlat_slot")
+theme_override_styles/hover = SubResource("StyleBoxFlat_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_focus")
+text = "Slot 3
+Empty"
+alignment = 0
+
+[node name="BottomRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" unique_id=1825366120]
+layout_mode = 2
+
+[node name="BackButton" type="Button" parent="MarginContainer/VBoxContainer/BottomRow" unique_id=1996205316]
+layout_mode = 2
+text = "BACK"
+
+[node name="StatusLabel" type="Label" parent="MarginContainer/VBoxContainer/BottomRow" unique_id=576276244]
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_alignment = 2
+
+[node name="ConfirmPopup" type="ColorRect" parent="." unique_id=305236839]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.7)
+
+[node name="CenterContainer" type="CenterContainer" parent="ConfirmPopup" unique_id=1594701278]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="PanelContainer" type="PanelContainer" parent="ConfirmPopup/CenterContainer" unique_id=519539113]
+custom_minimum_size = Vector2(440, 130)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_popup")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ConfirmPopup/CenterContainer/PanelContainer" unique_id=1610716492]
+layout_mode = 2
+
+[node name="ConfirmLabel" type="Label" parent="ConfirmPopup/CenterContainer/PanelContainer/VBoxContainer" unique_id=1011672307]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/line_spacing = 8
+text = "Overwrite the save in slot 1?"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 2
+
+[node name="HBoxContainer" type="HBoxContainer" parent="ConfirmPopup/CenterContainer/PanelContainer/VBoxContainer" unique_id=1445866164]
+layout_mode = 2
+theme_override_constants/separation = 60
+alignment = 1
+
+[node name="YesButton" type="Button" parent="ConfirmPopup/CenterContainer/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1637125279]
+layout_mode = 2
+focus_neighbor_left = NodePath("../NoButton")
+focus_neighbor_top = NodePath(".")
+focus_neighbor_right = NodePath("../NoButton")
+focus_neighbor_bottom = NodePath(".")
+focus_next = NodePath("../NoButton")
+focus_previous = NodePath("../NoButton")
+text = "Yes"
+
+[node name="NoButton" type="Button" parent="ConfirmPopup/CenterContainer/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1182406565]
+layout_mode = 2
+focus_neighbor_left = NodePath("../YesButton")
+focus_neighbor_top = NodePath(".")
+focus_neighbor_right = NodePath("../YesButton")
+focus_neighbor_bottom = NodePath(".")
+focus_next = NodePath("../YesButton")
+focus_previous = NodePath("../YesButton")
+text = "No"
