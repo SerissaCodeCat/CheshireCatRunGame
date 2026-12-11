@@ -70,6 +70,7 @@ public partial class SaveSlotMenu : Control
             Godot.Button slotButton = slotList.GetChild<Godot.Button>(x);
             slotButton.Pressed += () => SlotPressed(slot, slotButton);
         }
+        LinkButtonsForNavigation();
         backButton.Pressed += GoBack;
         yesButton.Pressed += ConfirmYesPressed;
         noButton.Pressed += CloseConfirmPopup;
@@ -80,6 +81,35 @@ public partial class SaveSlotMenu : Control
         Modulate = new Color(1, 1, 1, 0); // the fade in starts from transparent
 
         MessageManager.instance.AddSaveSlotMenuToMessageManager(this);
+    }
+
+    /// <summary>
+    /// Sets where keyboard and controller navigation goes from each button: up and down (and Tab) step
+    /// through the slots and then Back, wrapping at both ends, while left and right stay put. Without
+    /// this Godot picks the nearest control itself, which can be one in the settings menu, because that
+    /// menu is only transparent when closed. The popup's two buttons are linked in the scene file.
+    /// </summary>
+    private void LinkButtonsForNavigation()
+    {
+        System.Collections.Generic.List<Godot.Button> buttons = [];
+        foreach (Node slotButton in slotList.GetChildren())
+        {
+            buttons.Add((Godot.Button)slotButton);
+        }
+        buttons.Add(backButton);
+
+        for (int x = 0; x < buttons.Count; x++)
+        {
+            Godot.Button button = buttons[x];
+            NodePath previous = button.GetPathTo(buttons[(x + buttons.Count - 1) % buttons.Count]);
+            NodePath next = button.GetPathTo(buttons[(x + 1) % buttons.Count]);
+            button.FocusNeighborTop = previous;
+            button.FocusPrevious = previous;
+            button.FocusNeighborBottom = next;
+            button.FocusNext = next;
+            button.FocusNeighborLeft = button.GetPathTo(button);
+            button.FocusNeighborRight = button.GetPathTo(button);
+        }
     }
 
     ////////////////////////////////////
