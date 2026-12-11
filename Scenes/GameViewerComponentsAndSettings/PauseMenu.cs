@@ -4,17 +4,17 @@ using System;
 /// <summary>
 /// The pause menu: resume, save, load, options, main menu and quit. Opening and closing is driven
 /// by <see cref="MessageManager"/>; the buttons are disabled while the menu is hidden so they
-/// can't be pressed or focused.
+/// can't be pressed. They can still hold focus, so opening the menu always focuses Resume again.
 /// </summary>
 public partial class PauseMenu : Control 
 {
 	/// <summary>Closes the menu and unpauses. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button ResumeButton;
-	/// <summary>Opens the save slot screen for saving. Assigned in the inspector.</summary>
+	/// <summary>Opens the save / load screen for saving. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button SaveButton;
-	/// <summary>Opens the save slot screen for loading. Assigned in the inspector.</summary>
+	/// <summary>Opens the save / load screen for loading. Assigned in the inspector.</summary>
 	[Export]
 	private Godot.Button LoadButton;
 	/// <summary>Opens the settings menu. Assigned in the inspector.</summary>
@@ -79,27 +79,27 @@ public partial class PauseMenu : Control
 		AnimationPlayer.Play("PauseAnimation");
 		EnableButtons();
 	}
-	/// <summary>Hides the menu instantly (no animation) and disables the buttons, e.g. while the settings menu is open.</summary>
+	/// <summary>Hides the menu instantly (no animation) and disables the buttons, while the settings menu or the save / load screen is open.</summary>
 	public void HidePauseMenu()
 	{
 		DisableButtons();
 		this.Visible = false;
 	}
 	/// <summary>Shows the menu instantly (no animation), enables the buttons, and focuses Resume.</summary>
-	/// <example>Called when returning from the settings menu, through MessageManager.instance.ShowPauseMenu();</example>
+	/// <example>Called when returning from the settings menu or the save / load screen, through MessageManager.instance.ShowPauseMenu();</example>
 	public void ShowPauseMenu()
 	{
 		ResumeButton.GrabFocus(); // makes the resume button be the default highlighted button
 		EnableButtons();
 		this.Visible = true;
 	}
-	/// <summary>Save button handler. Hides this menu and opens the save slot screen for saving.</summary>
+	/// <summary>Save button handler. Hides this menu and opens the save / load screen for saving.</summary>
 	public void SaveButtonPressed()
 	{
 		HidePauseMenu();
 		MessageManager.instance.ShowSaveSlotMenu(SaveSlotMenu.Mode.save);
 	}
-	/// <summary>Load button handler. Hides this menu and opens the save slot screen for loading.</summary>
+	/// <summary>Load button handler. Hides this menu and opens the save / load screen for loading.</summary>
 	private void LoadButtonPressed()
     {
 		HidePauseMenu();

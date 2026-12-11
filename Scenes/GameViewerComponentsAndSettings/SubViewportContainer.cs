@@ -136,7 +136,7 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
     /// </summary>
     /// <param name="incomingIndex">Position of the level in the <see cref="LevelPaths"/> list.</param>
     /// <example>
-    /// Called by <see cref="MoveToNextLevel"/> and when loading a save:
+    /// Called by <see cref="MoveToNextLevel"/>, when loading a save, and when starting a new game:
     /// <code>
     /// SubViewportContainer.Instance.SetNextLevelPathByIndex(1);
     /// SubViewportContainer.Instance.LoadLevel();
@@ -202,7 +202,7 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
         int savedIndex = Savemanager.ReadInt(data, LevelIndexKey, -1);
         return savedIndex >= 0 && savedIndex < LevelPaths.Count ? $"Level {savedIndex + 1}" : "Level ?";
     }
-    /// <summary>Goes back to the first level in <see cref="LevelPaths"/>.</summary>
+    /// <summary>Loads the first level in <see cref="LevelPaths"/>. The swap is deferred, like any other <see cref="LoadLevel"/> call.</summary>
     /// <example>Called by Savemanager.StartNewGame() on every node in the persistThroughSave group.</example>
     public void ResetForNewGame()
     {
@@ -287,7 +287,7 @@ public partial class SubViewportContainer : Godot.SubViewportContainer
         ViewportWholePixelOnlyMovement(Vector2.Zero);
         GD.Print("Level loaded successfully: " + levelToLoad);
         MessageManager.instance.SetPlayerAsCameraTarget();
-        // Every level entry (first load, next level, or loading a save) records the health the
+        // Every level entry (first load, next level, loading a save, or a new game) records the health the
         // player arrived with; that is the health a save made on this level will store.
         MessageManager.instance.SnapshotPlayerHealthOnLevelEntry();
     }

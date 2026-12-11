@@ -6,17 +6,22 @@ using System.Collections.Generic;
 /// Autoloaded singleton that passes messages between systems that don't hold references to each
 /// other: the player, enemies, buttons, camera, viewport, HUD and menus. Each registers itself
 /// here in its _Ready, and other scripts call methods on <see cref="instance"/> to reach them.
-/// It also handles the Escape key for the menus, and keeps running while the game is paused.
+/// It also handles the pause and back buttons for the menus, and keeps running while the game is paused.
 /// </summary>
 public partial class MessageManager : Node2D
 {
-    /// <summary>Which menu is open, used to decide what Escape does.</summary>
+    /// <summary>Which menu is open, used to decide what Escape and the controller's B button do.</summary>
     private enum MenuState
     {
+        /// <summary>No menu is open and the game is being played.</summary>
         closed,
+        /// <summary>The pause menu is open.</summary>
         pauseMenu,
+        /// <summary>The settings menu is open, on top of the hidden pause menu.</summary>
         settingsMenu,
+        /// <summary>The save / load screen is open, on top of the hidden pause menu.</summary>
         saveSlotMenu,
+        /// <summary>Intended for the main menu. Not used yet; there is no main menu.</summary>
         mainMenu,
     }
     /// <summary>The menu currently open.</summary>
@@ -180,7 +185,12 @@ public partial class MessageManager : Node2D
     //////////////// MESSAGES TO MENU SYSTEM ///////////////////////////////////
     ////////////////////////////////////////////////////////////////////////////
 
-    /// <summary>Godot input callback. Pressing the Escape action opens, backs out of, or closes the menus.</summary>
+    /// <summary>
+    /// Godot input callback. Pressing the Escape action (the Escape key, or Start on a controller) opens, backs
+    /// out of, or closes the menus. Godot's ui_cancel action (which adds the controller's B button) does the
+    /// same but never opens them, because B is also a gameplay button. While a control is being remapped,
+    /// the settings menu takes key presses first, so the Escape key doesn't reach here.
+    /// </summary>
     /// <param name="event">The input event.</param>
     /// <example>
     /// Called automatically by the Godot engine for every input event.
@@ -188,7 +198,8 @@ public partial class MessageManager : Node2D
     /// </example>
     public override void _Input(InputEvent @event)
     {
-        if (@event.IsActionPressed("Escape"))
+        bool backPressed = currentMenuState != MenuState.closed && @event.IsActionPressed("ui_cancel");
+        if (@event.IsActionPressed("Escape") || backPressed)
         {
             MenuNavigationOnEscapeOrBack();
         }
@@ -196,10 +207,11 @@ public partial class MessageManager : Node2D
 
     /// <summary>
     /// Steps through the menus: with no menu open it pauses the game and opens the pause menu; in the
-    /// pause menu it closes it and unpauses; in the settings menu it goes back to the pause menu;
-    /// in the save / load screen it closes the confirmation popup, or goes back to the pause menu.
+    /// pause menu it closes it and unpauses; in the settings menu it cancels a remapping, or goes back
+    /// to the pause menu; in the save / load screen it closes the confirmation popup, or goes back to
+    /// the pause menu.
     /// </summary>
-    /// <example>Called by Escape, the pause menu's Resume button, and after a successful load or new game.</example>
+    /// <example>Called by Escape, the controller's Start and B buttons, the pause menu's Resume button, and after a successful load or new game.</example>
     public void MenuNavigationOnEscapeOrBack()
     {
         if(currentMenuState == MenuState.closed)
@@ -217,8 +229,8 @@ public partial class MessageManager : Node2D
             if (pauseMenuLink != null)
             {
                 pauseMenuLink.Resume();
-                GetTree().Paused = false;
                 currentMenuState = MenuState.closed;
+                UnpauseOnceMenuInputHasPassed();
                 GD.Print("menu state set to CLOSED");
             }
         }
@@ -226,9 +238,8 @@ public partial class MessageManager : Node2D
         {
             if(SettingsMenuLink != null)
             {
+                // The state is changed by ShowPauseMenu, because this may only cancel a control remapping.
                 SettingsMenuLink.goBackToPauseMenu();
-                currentMenuState = MenuState.pauseMenu;
-                GD.Print("menu state set to PAUSE");
             }
         }
         else if(currentMenuState == MenuState.saveSlotMenu)
@@ -237,6 +248,22 @@ public partial class MessageManager : Node2D
             saveSlotMenuLink?.GoBack();
         }
     } 
+    /// <summary>
+    /// Unpauses the game two physics ticks from now. The button that closed the menu can still count as
+    /// "just pressed" until then, so unpausing straight away would make B also crouch the player, or A
+    /// also make them jump. After a load or new game, LevelStartScript may unpause sooner than this.
+    /// </summary>
+    /// <example>Called by <see cref="MenuNavigationOnEscapeOrBack"/> when it closes the pause menu.</example>
+    private async void UnpauseOnceMenuInputHasPassed()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        // The player may have paused again while this was waiting.
+        if (currentMenuState == MenuState.closed)
+        {
+            GetTree().Paused = false;
+        }
+    }
     
     ////////////////////////////////////////////////////////////////////////////
     //////////////// MESSAGES TO PLAYER Node ///////////////////////////////////

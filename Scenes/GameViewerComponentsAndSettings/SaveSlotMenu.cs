@@ -12,7 +12,9 @@ public partial class SaveSlotMenu : Control
     /// <summary>What clicking a slot does.</summary>
     public enum Mode
     {
+        /// <summary>Saves the current game to the slot, asking first if it already has a save.</summary>
         save,
+        /// <summary>Loads the slot's save, or offers a new game if the slot is empty.</summary>
         load,
     }
     /// <summary>Heading that says whether the player is saving or loading. Assigned in the inspector.</summary>
@@ -24,7 +26,7 @@ public partial class SaveSlotMenu : Control
     /// </summary>
     [Export]
     private VBoxContainer slotList;
-    /// <summary>Reports the result of the last save or load. Assigned in the inspector.</summary>
+    /// <summary>Reports whether a save worked, or that a load failed. Blank otherwise. Assigned in the inspector.</summary>
     [Export]
     private Label statusLabel;
     /// <summary>Returns to the pause menu. Assigned in the inspector.</summary>
@@ -55,7 +57,8 @@ public partial class SaveSlotMenu : Control
     private Godot.Button confirmingSlotButton = null;
 
     /// <summary>
-    /// Godot lifecycle callback. Connects every button, hides the screen, and registers with
+    /// Godot lifecycle callback. Connects every button, links them for keyboard and controller
+    /// navigation, hides the screen, and registers with
     /// <see cref="MessageManager"/>.
     /// </summary>
     /// <example>
@@ -86,8 +89,8 @@ public partial class SaveSlotMenu : Control
     /// <summary>
     /// Sets where keyboard and controller navigation goes from each button: up and down (and Tab) step
     /// through the slots and then Back, wrapping at both ends, while left and right stay put. Without
-    /// this Godot picks the nearest control itself, which can be one in the settings menu, because that
-    /// menu is only transparent when closed. The popup's two buttons are linked in the scene file.
+    /// this Godot guesses from where each control is on screen, which can leave this menu. Done in code
+    /// so added slots are included; the popup's two buttons are linked in the scene file.
     /// </summary>
     private void LinkButtonsForNavigation()
     {
@@ -133,7 +136,7 @@ public partial class SaveSlotMenu : Control
     /// <summary>
     /// Goes back one step: closes the popup if it is open, otherwise returns to the pause menu.
     /// </summary>
-    /// <example>Called by the Back button, and by MessageManager.MenuNavigationOnEscapeOrBack() when Escape is pressed.</example>
+    /// <example>Called by the Back button, and by MessageManager.MenuNavigationOnEscapeOrBack() when Escape or the controller's B button is pressed.</example>
     public void GoBack()
     {
         if (!isOpen)

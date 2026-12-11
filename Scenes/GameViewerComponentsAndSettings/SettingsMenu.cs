@@ -6,7 +6,7 @@ using System.ComponentModel;
 /// <summary>
 /// The settings menu, opened from the pause menu: volume sliders for each audio bus, window
 /// resolution, fullscreen and borderless toggles, and control remapping. All controls are disabled
-/// while the menu is hidden. Changes are not saved between game sessions.
+/// and the menu is made invisible while it is closed. Changes are not saved between game sessions.
 /// </summary>
 public partial class SettingsMenu : Control
 {
@@ -67,6 +67,8 @@ public partial class SettingsMenu : Control
 		pause,
 		main,
 	}
+	/// <summary>False while hidden or fading out, so the menu is only made invisible after a fade out, not a fade in.</summary>
+	private bool isOpen = false;
 	/// <summary>True while waiting for the player to press the new input for an action.</summary>
 	private bool isRemapping = false;
 	/// <summary>The action being remapped, or null when not remapping.</summary>
@@ -75,7 +77,7 @@ public partial class SettingsMenu : Control
 	private Godot.Button remappingButton = null;
 	/// <summary>
 	/// Godot lifecycle callback. Builds the remapping list, connects every control, sets the sliders
-	/// and toggles to the current settings, disables everything (the menu starts hidden), and registers
+	/// and toggles to the current settings, disables everything and hides the menu, and registers
 	/// with <see cref="MessageManager"/>.
 	/// </summary>
 	/// <example>
@@ -129,13 +131,18 @@ public partial class SettingsMenu : Control
 		resetControlsButton.Disabled = true;
 		resetControlsButton.Pressed += resetControlsToDefault;
 
+		// Fully hidden while closed, so the other menus' navigation can't land on its transparent controls.
+		Visible = false;
+		AnimationPlayer.AnimationFinished += onAnimationFinished;
+
 		//Allow message Manager to access this settings menu
 		MessageManager.instance.AddSettingsMenuToMessageManager(this);
 	}
 
     /// <summary>
     /// Reloads the default controls from the project settings, discarding any remapping, then rebuilds
-    /// the list with one button per action, labelled with the action's name and its first input.
+    /// the list with one button per action, labelled with the action's name and its first input. Also
+    /// cancels any remapping in progress and links the new buttons for navigation.
     /// </summary>
     private void createActionList()
 	{
@@ -144,6 +151,8 @@ public partial class SettingsMenu : Control
 		// https://www.youtube.com/watch?v=ZDPM45cHHlI
 		/////
 		InputMap.LoadFromProjectSettings();
+		stopRemapping(); // the button being remapped is about to be freed
+		List<Godot.Button> newButtons = [];
 		foreach(Node x in ActionList.GetChildren())
 		{
 			//ensures action List does not contain any children.
@@ -169,7 +178,44 @@ public partial class SettingsMenu : Control
 			}
 			ActionList.AddChild(buttonScene);
 			actualButton.Pressed += ()=> {onInputButtonPressed(actualButton, ActionName);};
+			newButtons.Add(actualButton);
 		}
+		linkActionListForNavigation(newButtons);
+	}
+
+	/// <summary>
+	/// Sets where keyboard and controller navigation goes around the remapping list: up and down step
+	/// through the actions and then Reset, and up from the first action goes to the Quips slider. Left goes
+	/// to the resolution picker (or Back, from Reset). Right from the controls beside the list enters it at
+	/// the first action (or Reset, from Back).
+	/// </summary>
+	/// <param name="actionButtons">The remapping buttons, from top to bottom.</param>
+	private void linkActionListForNavigation(List<Godot.Button> actionButtons)
+	{
+		List<Godot.Button> column = [.. actionButtons, resetControlsButton];
+		for (int x = 0; x < column.Count; x++)
+		{
+			Godot.Button button = column[x];
+			Control above = x > 0 ? column[x - 1] : quips;
+			Control below = x < column.Count - 1 ? column[x + 1] : button;
+			button.FocusNeighborTop = button.GetPathTo(above);
+			button.FocusNeighborBottom = button.GetPathTo(below);
+			button.FocusNeighborLeft = button.GetPathTo(button == resetControlsButton ? backButton : resolution);
+			button.FocusNeighborRight = button.GetPathTo(button);
+		}
+		foreach (Control control in new Control[] { resolution, fullScreenCheckButton, borderlessCheckButton })
+		{
+			control.FocusNeighborRight = control.GetPathTo(column[0]);
+		}
+		backButton.FocusNeighborRight = backButton.GetPathTo(resetControlsButton);
+	}
+
+	/// <summary>Stops listening for a new input, leaving the input map as it is.</summary>
+	private void stopRemapping()
+	{
+		isRemapping = false;
+		actionToRemap = null;
+		remappingButton = null;
 	}
 
     /// <summary>Remapping button handler. Starts listening for the new input for the action and shows "Listening For Key..." on the button.</summary>
@@ -194,7 +240,9 @@ public partial class SettingsMenu : Control
 
 	   /// <summary>
 	   /// Godot input callback. While remapping, the next key event (a press or a release) or mouse button
-	   /// press replaces all of the action's inputs, updates its label, and is consumed so it does nothing else.
+	   /// press replaces all of the action's inputs, including its controller ones, updates its label, and is
+	   /// consumed so it does nothing else. This includes Escape, which is assigned rather than cancelling.
+	   /// Controller inputs can't be assigned.
 	   /// </summary>
 	   /// <param name="event">The input event.</param>
 	   /// <example>
@@ -222,10 +270,7 @@ public partial class SettingsMenu : Control
 				GD.Print("Added " +@event.ToString() + " as a trigger for " +actionToRemap);
 				updateActionList(remappingButton, @event);
 				AcceptEvent();
-
-				isRemapping = false;
-				actionToRemap = null;
-				remappingButton = null;
+				stopRemapping();
 			}
 		}
     }
@@ -238,10 +283,12 @@ public partial class SettingsMenu : Control
         button.GetNode<Label>("MarginContainer/HBoxContainer/LabelInput").Text = @event.AsText().TrimSuffix(" - Physical");
     }
 
-    /// <summary>Plays the show animation, enables every control, and focuses the master volume slider.</summary>
+    /// <summary>Makes the menu visible, plays the show animation, enables every control, and focuses the master volume slider.</summary>
     /// <example>Called by MessageManager.ShowSettingsPage() when Options is pressed in the pause menu.</example>
     public void showAndEnableMenu()
 	{
+		isOpen = true;
+		Visible = true;
 		AnimationPlayer.Play("Transition");
 		master.Editable = true;
 		music.Editable = true;
@@ -263,9 +310,10 @@ public partial class SettingsMenu : Control
 		resetControlsButton.Disabled = false;
 		master.GrabFocus();
 	}
-	/// <summary>Plays the hide animation and disables every control.</summary>
+	/// <summary>Plays the hide animation and disables every control. <see cref="onAnimationFinished"/> then makes the menu invisible.</summary>
 	public void hideAndDisableMenu()
 	{
+		isOpen = false;
 		AnimationPlayer.PlayBackwards("Transition");
 		master.Editable = false;
 		music.Editable = false;
@@ -287,10 +335,31 @@ public partial class SettingsMenu : Control
 		resetControlsButton.Disabled = true;
 
 	}
-	/// <summary>Back button handler. Hides this menu and shows the pause menu again.</summary>
-	/// <example>Also called by MessageManager.MenuNavigationOnEscapeOrBack() when Escape is pressed in the settings menu.</example>
+	/// <summary>Signal handler. Makes the menu invisible once the hide animation has finished.</summary>
+	/// <param name="animationName">The animation that finished.</param>
+	private void onAnimationFinished(StringName animationName)
+	{
+		if (!isOpen)
+		{
+			Visible = false;
+		}
+	}
+	/// <summary>
+	/// Back button handler. Hides this menu and shows the pause menu again, or if a control is being
+	/// remapped, only cancels that and keeps its old input. Only a controller button can cancel a remapping,
+	/// because key and mouse presses are assigned to the action instead.
+	/// </summary>
+	/// <example>Also called by MessageManager.MenuNavigationOnEscapeOrBack() when Escape or the controller's B button is pressed in the settings menu.</example>
 	public void goBackToPauseMenu()
 	{
+		if (isRemapping)
+		{
+			var events = InputMap.ActionGetEvents(actionToRemap);
+			remappingButton.GetNode<Label>("MarginContainer/HBoxContainer/LabelInput").Text =
+				events.Count > 0 ? events[0].AsText().TrimSuffix(" - Physical") : "!!NONE!!";
+			stopRemapping();
+			return;
+		}
 		hideAndDisableMenu();
 		MessageManager.instance.ShowPauseMenu();
 	}

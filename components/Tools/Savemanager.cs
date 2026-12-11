@@ -1,11 +1,12 @@
 using Godot;
 /// <summary>
-/// Autoloaded singleton that saves and loads the game. Every node in the <see cref="savableNodeGroup"/>
+/// Autoloaded singleton that saves and loads the game and starts new games. Every node in the <see cref="savableNodeGroup"/>
 /// group provides a string SaveId property, a Save() method returning a dictionary that includes
 /// "saveId", and a Load(dictionary) method returning bool. Saving writes one JSON line per node;
 /// loading hands each line back to the node with the matching SaveId. Currently the level
 /// (SubViewportContainer) and the player's health (UIControl) are saved. Nodes can also provide
-/// DescribeSave(dictionary), returning text for the save slot list, and ResetForNewGame().
+/// DescribeSave(dictionary), returning text for the save slot list, and ResetForNewGame(), without
+/// which they keep their current values when a new game starts.
 /// </summary>
 public partial class Savemanager : Node
 {
@@ -17,16 +18,20 @@ public partial class Savemanager : Node
     private string savePath = "user://";
     /// <summary>Name of the single save file inside each slot folder.</summary>
     private string saveFileName = "save.json";
-    /// <summary>Group whose nodes are saved and loaded. Nodes join it in their scene files.</summary>
+    /// <summary>Group whose nodes are saved, loaded, and reset for a new game. Nodes join it in their scene files.</summary>
     [Export]
     private string savableNodeGroup = "persistThroughSave";
     /// <summary>Key that saveable nodes must write in their Save() dictionary to identify themselves.</summary>
     private const string SaveIdKey = "saveId";
-    /// <summary>Maps each SaveId to its live scene node. Rebuilt at the start of every load.</summary>
+    /// <summary>Maps each SaveId to its live scene node. Rebuilt every time a save is loaded or described.</summary>
     private System.Collections.Generic.Dictionary<string, Node> SavedNodes = [];
     /// <summary>
     /// Stores the singleton reference and keeps the save manager running even while the tree is paused.
     /// </summary>
+    /// <example>
+    /// Called automatically by the Godot engine when this node enters the scene tree.
+    /// It is not intended to be called directly from other scripts.
+    /// </example>
     public override void _Ready()
     {
         instance = this;
@@ -40,7 +45,7 @@ public partial class Savemanager : Node
     /// https://docs.godotengine.org/en/4.4/tutorials/io/saving_games.html
     /// </summary>
     /// <param name="slot">int; which save slot directory the save file is written into.</param>
-    /// <returns>bool; true if the save file was written, false if it could not be created.</returns>
+    /// <returns>bool; true if the save file was opened and written to, false if it could not be created. Errors part way through writing are not detected.</returns>
     /// <example>Called by the save / load screen: Savemanager.instance.SaveGame(2);</example>
     public bool SaveGame(int slot = 1)
     {
@@ -80,7 +85,7 @@ public partial class Savemanager : Node
     /// Loads the save file for the given slot and hands each saved line back to its matching scene node.
     /// </summary>
     /// <param name="slot">int; which save slot directory the save file is read from.</param>
-    /// <returns>bool; true if a save file was found and applied, false if there was nothing usable to load.</returns>
+    /// <returns>bool; true if at least one node accepted its saved data, false if there was no save file or nothing in it was usable.</returns>
     /// <example>Called by the save / load screen: if (Savemanager.instance.LoadGame(2)) { /* close the menu */ }</example>
     public bool LoadGame(int slot = 1)
     {
@@ -147,7 +152,7 @@ public partial class Savemanager : Node
     /// double, and a hand-edited or corrupt file can contain anything, so saveable nodes should
     /// read their values through this rather than indexing the dictionary directly.
     /// </summary>
-    /// <param name="data">The dictionary passed to a node's Load() method.</param>
+    /// <param name="data">The dictionary passed to a node's Load() or DescribeSave() method.</param>
     /// <param name="key">The key to read.</param>
     /// <param name="fallback">Returned when the key is missing or not a finite number.</param>
     /// <returns>int; the stored value, or <paramref name="fallback"/>.</returns>
@@ -167,11 +172,12 @@ public partial class Savemanager : Node
     }
     /// <summary>
     /// Builds the SaveId-to-node lookup from every node currently in the savable group.
-    /// Nodes without a string 'SaveId' property or a 'Load' method are reported and skipped.
+    /// Nodes without a string 'SaveId' property are reported and skipped. A missing 'Load' method is
+    /// only reported for those nodes; a node that has a SaveId is not checked for one.
     /// </summary>
     private void MapSavableNodesById()
     {
-        // Start fresh each load so nodes left over from a previous load (or a freed level) aren't matched.
+        // Start fresh each time so nodes left over from a previous call (or a freed level) aren't matched.
         SavedNodes.Clear();
         foreach (Node node in GetTree().GetNodesInGroup(savableNodeGroup))
         {

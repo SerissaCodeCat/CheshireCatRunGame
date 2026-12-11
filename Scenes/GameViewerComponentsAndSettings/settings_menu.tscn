@@ -370,6 +370,7 @@ theme = ExtResource("1_7ifq0")
 layout_mode = 2
 size_flags_vertical = 3
 theme = ExtResource("1_7ifq0")
+follow_focus = true
 
 [node name="ActionList" type="VBoxContainer" parent="PanelContainer/MarginContainer/VBoxContainer/ScrollContainer" unique_id=2043280087]
 layout_mode = 2
@@ -378,5 +379,4 @@ theme = ExtResource("1_7ifq0")
 
 [node name="ResetButton" type="Button" parent="PanelContainer/MarginContainer/VBoxContainer" unique_id=488480025]
 layout_mode = 2
-focus_mode = 0
 text = "Reset To Default"

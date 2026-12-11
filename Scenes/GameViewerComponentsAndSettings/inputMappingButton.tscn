@@ -2,13 +2,21 @@
 
 [ext_resource type="Theme" uid="uid://c2m76mplwpoly" path="res://components/Themes/BaseCheshireCatTheme.tres" id="1_upufb"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_focus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.79607844, 0.4392157, 0.9843137, 1)
+
 [node name="InputButton" type="Button" unique_id=260815070]
 custom_minimum_size = Vector2(0, 18)
 anchors_preset = 10
 anchor_right = 1.0
 grow_horizontal = 2
-focus_mode = 0
 theme = ExtResource("1_upufb")
+theme_override_styles/focus = SubResource("StyleBoxFlat_focus")
 
 [node name="MarginContainer" type="MarginContainer" parent="." unique_id=745834201]
 layout_mode = 1
